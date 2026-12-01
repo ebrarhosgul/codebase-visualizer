@@ -213,4 +213,36 @@ describe("NodeInspector Component", () => {
 
     expect(useGraphStore.getState().selectedLayers).toEqual([]);
   });
+
+  it("marks a test file as hidden on canvas when hideSupport is enabled", () => {
+    const graphWithTestFile: CodebaseGraph = {
+      ...mockGraph,
+      files: {
+        ...mockGraph.files,
+        "file:src/components/button.test.tsx": {
+          id: "file:src/components/button.test.tsx",
+          path: "src/components/button.test.tsx",
+          name: "button.test.tsx",
+          extension: ".tsx",
+          language: "typescript",
+          sizeBytes: 400,
+          lineCount: 20,
+          directoryId: "dir:src/components",
+          symbolIds: [],
+          importIds: [],
+          exportIds: [],
+        } as unknown as FileNode,
+      },
+    };
+
+    useGraphStore.getState().setGraph(graphWithTestFile);
+    useGraphStore.setState({ hideSupport: true });
+    useGraphStore.getState().selectNode("file:src/components/button.test.tsx");
+
+    render(<NodeInspector />);
+
+    expect(
+      screen.getByRole("button", { name: /Reset filters/i }),
+    ).toBeInTheDocument();
+  });
 });

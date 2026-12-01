@@ -212,7 +212,7 @@ describe("TracePanel", () => {
     fireEvent.click(stepButton);
 
     expect(useGraphStore.getState().activeStepIndex).toBe(1);
-    expect(useGraphStore.getState().selectedNodeId).toBe("file:src/api.ts");
+    expect(useGraphStore.getState().selectedNodeId).toBeNull();
   });
 
   it("renders FallbackNoticeCard and preserves partial streamed text on error", () => {

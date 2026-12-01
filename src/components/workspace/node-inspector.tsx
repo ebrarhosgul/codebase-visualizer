@@ -38,6 +38,7 @@ export function NodeInspector({
   const selectedLayers = useGraphStore((state) => state.selectedLayers);
   const collapsedFolderIds = useGraphStore((state) => state.collapsedFolderIds);
   const searchQuery = useGraphStore((state) => state.searchQuery);
+  const hideSupport = useGraphStore((state) => state.hideSupport);
   const hideExternal = useGraphStore((state) => state.hideExternal);
 
   const navigateToTarget = useGraphStore((state) => state.navigateToTarget);
@@ -57,8 +58,16 @@ export function NodeInspector({
       collapsedFolderIds,
       searchQuery,
       hideExternal,
+      hideSupport,
     });
-  }, [graph, selectedLayers, collapsedFolderIds, searchQuery, hideExternal]);
+  }, [
+    graph,
+    selectedLayers,
+    collapsedFolderIds,
+    searchQuery,
+    hideExternal,
+    hideSupport,
+  ]);
 
   // Determine if active selection is currently visible on the filtered canvas
   const isVisibleOnCanvas = useMemo(() => {

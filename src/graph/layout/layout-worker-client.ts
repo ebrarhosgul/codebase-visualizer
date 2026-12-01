@@ -89,6 +89,7 @@ export class LayoutWorkerClient {
         params.graph,
         params.filters,
         params.options,
+        params.revealPath,
       );
     }
 
@@ -109,28 +110,14 @@ export class LayoutWorkerClient {
       try {
         workerInstance = this.getOrCreateWorker();
       } catch (err) {
-        // Fall back to synchronous layout if worker instantiation fails (e.g. CSP or browser restriction)
-        console.warn(
-          "[LayoutWorkerClient] Failed to instantiate Web Worker, executing synchronous fallback:",
-          err,
+        reject(
+          createLayoutClientError(
+            "INTERNAL_ERROR",
+            err instanceof Error
+              ? err.message
+              : "Could not start the layout worker",
+          ),
         );
-        try {
-          const syncResult = executeLayoutComputation(
-            params.graph,
-            params.filters,
-            params.options,
-          );
-          resolve(syncResult);
-        } catch (syncErr) {
-          reject(
-            createLayoutClientError(
-              "LAYOUT_FAILED",
-              syncErr instanceof Error
-                ? syncErr.message
-                : "Synchronous layout fallback failed",
-            ),
-          );
-        }
         return;
       }
 
@@ -162,7 +149,18 @@ export class LayoutWorkerClient {
         params,
       );
 
-      workerInstance.postMessage(requestEnvelope);
+      try {
+        workerInstance.postMessage(requestEnvelope);
+      } catch (error) {
+        this.terminateBusyWorker(
+          createLayoutClientError(
+            "INTERNAL_ERROR",
+            error instanceof Error
+              ? error.message
+              : "Could not send layout request",
+          ),
+        );
+      }
     });
   }
 

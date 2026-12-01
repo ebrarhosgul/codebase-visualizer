@@ -4,6 +4,7 @@ import type {
   CodebaseReactFlowEdge,
 } from "@/graph/adapters/react-flow-adapter";
 import type { GraphFilterState } from "@/stores/graph-store";
+import type { PathRevealInput } from "@/graph/layout/path-reveal";
 import type { DagreLayoutOptions } from "@/graph/layout/dagre-layout";
 
 export type WorkerErrorCode =
@@ -20,6 +21,7 @@ export interface LayoutWorkerRequestPayload {
   readonly graph: CodebaseGraph;
   readonly filters: GraphFilterState;
   readonly options: DagreLayoutOptions;
+  readonly revealPath?: PathRevealInput;
 }
 
 export type LayoutWorkerRequest = WorkerEnvelope<
@@ -31,6 +33,8 @@ export interface LayoutWorkerSuccessPayload {
   readonly nodes: readonly CodebaseReactFlowNode[];
   readonly edges: readonly CodebaseReactFlowEdge[];
   readonly durationMs: number;
+  readonly revealNodes?: readonly CodebaseReactFlowNode[];
+  readonly revealEdges?: readonly CodebaseReactFlowEdge[];
 }
 
 export type LayoutWorkerSuccessResponse = WorkerEnvelope<

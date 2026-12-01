@@ -7,6 +7,47 @@ import type {
 } from "../../adapters/react-flow-adapter";
 
 describe("computeDagreLayout", () => {
+  it("keeps dependency ranks across architectural layers", () => {
+    const paths = ["src/lib/helper.ts", "src/app/page.tsx"];
+    const nodes = paths.map((path) => ({
+      id: `file:${path}`,
+      type: "file",
+      position: { x: 0, y: 0 },
+      data: {
+        entityType: "file",
+        label: path,
+        entity: {
+          id: `file:${path}`,
+          path,
+          name: path.split("/").pop(),
+          extension: ".ts",
+          language: "typescript",
+          sizeBytes: 1,
+          lineCount: 1,
+          directoryId: "dir:src",
+          symbolIds: [],
+          importIds: [],
+          exportIds: [],
+        },
+      },
+    })) as CodebaseReactFlowNode[];
+    const edges = [
+      {
+        id: "edge",
+        source: nodes[0]!.id,
+        target: nodes[1]!.id,
+        data: { kind: "file_import", weight: 1, isExternal: false },
+      },
+    ] as CodebaseReactFlowEdge[];
+    const result = computeDagreLayout(
+      { nodes, edges },
+      { direction: "LR", groupByFolder: true },
+    );
+    const source = result.nodes.find((node) => node.id === nodes[0]!.id)!;
+    const target = result.nodes.find((node) => node.id === nodes[1]!.id)!;
+    expect(source.position.x).toBeLessThan(target.position.x);
+  });
+
   it("returns unchanged elements when node array is empty", () => {
     const emptyElements: ReactFlowElements = {
       nodes: Object.freeze([]),
@@ -636,5 +677,178 @@ describe("computeDagreLayout", () => {
     expect(symbolResult).toBeDefined();
 
     expect(fileResult!.position.y).toBeLessThan(symbolResult!.position.y);
+  });
+
+  it("packs disconnected folders into multiple columns and counts only non-symbol files in folderGroup fileCount", () => {
+    const nodes: CodebaseReactFlowNode[] = [];
+    for (const folder of ["a", "b", "c", "d"]) {
+      nodes.push({
+        id: `file:${folder}/index.ts`,
+        type: "file",
+        position: { x: 0, y: 0 },
+        data: {
+          entityType: "file",
+          label: "index.ts",
+          entity: {
+            id: `file:${folder}/index.ts`,
+            path: `${folder}/index.ts`,
+            name: "index.ts",
+            extension: ".ts",
+            language: "typescript",
+            sizeBytes: 100,
+            lineCount: 10,
+            directoryId: `dir:${folder}`,
+            symbolIds: [`symbol:${folder}/index.ts#run`],
+            importIds: [],
+            exportIds: [],
+          },
+        },
+      });
+      nodes.push({
+        id: `symbol:${folder}/index.ts#run`,
+        type: "symbol",
+        position: { x: 0, y: 0 },
+        hidden: true,
+        data: {
+          entityType: "symbol",
+          label: "run",
+          entity: {
+            id: `symbol:${folder}/index.ts#run`,
+            fileId: `file:${folder}/index.ts`,
+            parentSymbolId: null,
+            name: "run",
+            kind: "function",
+            range: {
+              startOffset: 0,
+              endOffset: 10,
+              startLine: 1,
+              startColumn: 1,
+              endLine: 2,
+              endColumn: 1,
+            },
+            selectionRange: {
+              startOffset: 0,
+              endOffset: 3,
+              startLine: 1,
+              startColumn: 1,
+              endLine: 1,
+              endColumn: 4,
+            },
+            isExported: true,
+            isDefaultExport: false,
+            signature: "export function run(): void",
+            documentation: null,
+            visibility: "public",
+            childSymbolIds: [],
+          },
+        },
+      });
+    }
+
+    const laidOut = computeDagreLayout(
+      { nodes: Object.freeze(nodes), edges: Object.freeze([]) },
+      { direction: "LR", groupByFolder: true },
+    );
+
+    const groups = laidOut.nodes.filter((n) => n.type === "folderGroup");
+    expect(groups).toHaveLength(4);
+    const distinctX = new Set(groups.map((g) => g.position.x));
+    expect(distinctX.size).toBeGreaterThan(1);
+    for (const group of groups) {
+      expect((group.data as unknown as { fileCount: number }).fileCount).toBe(
+        1,
+      );
+    }
+  });
+
+  it("keeps folderGroup bounds compact when hidden symbol nodes are present and includeHiddenInBounds is false", () => {
+    const fileNode: CodebaseReactFlowNode = {
+      id: "file:src/types.ts",
+      type: "file",
+      position: { x: 0, y: 0 },
+      data: {
+        entityType: "file",
+        label: "types.ts",
+        entity: {
+          id: "file:src/types.ts",
+          path: "src/types.ts",
+          name: "types.ts",
+          extension: ".ts",
+          language: "typescript",
+          sizeBytes: 500,
+          lineCount: 200,
+          directoryId: "dir:src",
+          symbolIds: [],
+          importIds: [],
+          exportIds: [],
+        },
+      },
+    };
+    const hiddenSymbols: CodebaseReactFlowNode[] = Array.from(
+      { length: 30 },
+      (_, idx) => ({
+        id: `symbol:src/types.ts#T${idx}`,
+        type: "symbol",
+        position: { x: 0, y: 0 },
+        hidden: true,
+        data: {
+          entityType: "symbol",
+          label: `T${idx}`,
+          entity: {
+            id: `symbol:src/types.ts#T${idx}`,
+            fileId: "file:src/types.ts",
+            parentSymbolId: null,
+            name: `T${idx}`,
+            kind: "interface",
+            range: {
+              startOffset: 0,
+              endOffset: 10,
+              startLine: idx + 1,
+              startColumn: 1,
+              endLine: idx + 1,
+              endColumn: 10,
+            },
+            selectionRange: {
+              startOffset: 0,
+              endOffset: 3,
+              startLine: idx + 1,
+              startColumn: 1,
+              endLine: idx + 1,
+              endColumn: 4,
+            },
+            isExported: true,
+            isDefaultExport: false,
+            signature: `export interface T${idx} {}`,
+            documentation: null,
+            visibility: "public",
+            childSymbolIds: [],
+          },
+        },
+      }),
+    );
+
+    const compactLayout = computeDagreLayout(
+      {
+        nodes: Object.freeze([fileNode, ...hiddenSymbols]),
+        edges: Object.freeze([]),
+      },
+      { direction: "LR", groupByFolder: true },
+    );
+    const expandedLayout = computeDagreLayout(
+      {
+        nodes: Object.freeze([fileNode, ...hiddenSymbols]),
+        edges: Object.freeze([]),
+      },
+      { direction: "LR", groupByFolder: true, includeHiddenInBounds: true },
+    );
+
+    const compactFolder = compactLayout.nodes.find(
+      (n) => n.type === "folderGroup",
+    )!;
+    const expandedFolder = expandedLayout.nodes.find(
+      (n) => n.type === "folderGroup",
+    )!;
+    expect(Number(compactFolder.style?.height)).toBe(160);
+    expect(Number(expandedFolder.style?.height)).toBeGreaterThan(1000);
   });
 });

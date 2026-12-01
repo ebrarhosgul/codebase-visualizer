@@ -152,6 +152,24 @@ describe("Dialog Primitive", () => {
     fireEvent.click(closeButton);
     expect(handleOpenChange).toHaveBeenCalledWith(false);
   });
+
+  it("focuses the dialog container instead of the close button on open", () => {
+    render(
+      <Dialog
+        open={true}
+        onOpenChange={vi.fn()}
+        title="Choose a dependency"
+        description="Select the directed relationship to follow."
+      >
+        <button type="button">First option</button>
+      </Dialog>,
+    );
+
+    const dialog = screen.getByRole("dialog");
+    const closeButton = screen.getByLabelText("Close dialog");
+    expect(document.activeElement).toBe(dialog);
+    expect(document.activeElement).not.toBe(closeButton);
+  });
 });
 
 describe("Tabs Primitive", () => {

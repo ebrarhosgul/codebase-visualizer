@@ -1,7 +1,9 @@
 "use client";
 
+import { classifyLayerForPath } from "@/graph/layers";
+import { layerAccent } from "./layer-accent";
 import React from "react";
-import type { NodeProps } from "@xyflow/react";
+import { Handle, Position, type NodeProps } from "@xyflow/react";
 import { Folder, ChevronDown } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { useGraphStore } from "@/stores/graph-store";
@@ -13,6 +15,60 @@ export interface FolderGroupNodeData {
   readonly hasActiveChild?: boolean;
   readonly isHighlighted?: boolean;
   readonly [key: string]: unknown;
+}
+
+/** Additional ports used by overview links between rows of folders. */
+export function VerticalFolderHandles(): React.JSX.Element {
+  return (
+    <>
+      {[Position.Top, Position.Bottom].map((side) => (
+        <React.Fragment key={side}>
+          <Handle
+            type="source"
+            id={`overview-${side}`}
+            position={side}
+            className="!left-[47%] !opacity-0 !pointer-events-none"
+          />
+          <Handle
+            type="target"
+            id={`overview-${side}`}
+            position={side}
+            className="!left-[53%] !opacity-0 !pointer-events-none"
+          />
+        </React.Fragment>
+      ))}
+    </>
+  );
+}
+
+function FolderHandles(): React.JSX.Element {
+  return (
+    <>
+      <Handle
+        type="target"
+        position={Position.Left}
+        className="!opacity-0 !pointer-events-none"
+      />
+      <Handle
+        type="source"
+        position={Position.Right}
+        className="!opacity-0 !pointer-events-none"
+      />
+      <VerticalFolderHandles />
+      <Handle
+        id="overview-reverse"
+        type="source"
+        position={Position.Left}
+        className="!top-[65%] !opacity-0 !pointer-events-none"
+      />
+      <Handle
+        id="overview-reverse"
+        type="target"
+        position={Position.Right}
+        className="!top-[65%] !opacity-0 !pointer-events-none"
+      />
+    </>
+  );
 }
 
 /**
@@ -48,10 +104,12 @@ export const FolderGroupNode = React.memo(function FolderGroupNode({
           ? "border-2 border-border-strong bg-surface-panel-secondary/30"
           : "border border-border-subtle bg-surface-canvas/30",
       )}
+      style={layerAccent(classifyLayerForPath(label))}
       data-testid={`folder-group-${label}`}
       data-node-id={id}
       data-active={isActive}
     >
+      <FolderHandles />
       <div
         className={cn(
           "flex items-center justify-between gap-2 border-b pb-2 mb-2 transition-colors pointer-events-auto cursor-pointer",
@@ -92,7 +150,7 @@ export const FolderGroupNode = React.memo(function FolderGroupNode({
         </div>
         <Badge
           variant="default"
-          className="text-[9px] font-mono text-text-secondary border-border-default bg-surface-panel-secondary/60 shrink-0 px-1.5 py-0.2"
+          className="text-xs font-mono text-text-secondary border-border-default bg-surface-panel-secondary/60 shrink-0 px-1.5 py-0.2"
         >
           {fileCount} {fileCount === 1 ? "file" : "files"}
         </Badge>

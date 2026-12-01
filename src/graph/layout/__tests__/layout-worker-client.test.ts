@@ -377,32 +377,26 @@ describe("LayoutWorkerClient", () => {
   });
 
   describe("Worker instantiation failures and fallback handling", () => {
-    it("falls back to synchronous execution if worker instantiation throws", async () => {
+    it("reports worker startup errors so the user can retry", async () => {
       (globalThis as unknown as Record<string, unknown>).Worker = class {};
-
-      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-
       const client = new LayoutWorkerClient(() => {
         throw new Error("Worker blocked by Content Security Policy");
       });
-
-      const mockGraph = createMockGraph();
-      const result = await client.computeLayout({
-        graph: mockGraph,
-        filters: {
-          selectedLayers: [],
-          collapsedFolderIds: [],
-          searchQuery: "",
-          hideExternal: false,
-        },
-        options: { direction: "LR" },
+      await expect(
+        client.computeLayout({
+          graph: createMockGraph(),
+          filters: {
+            selectedLayers: [],
+            collapsedFolderIds: [],
+            searchQuery: "",
+            hideExternal: false,
+          },
+          options: { direction: "LR" },
+        }),
+      ).rejects.toMatchObject({
+        code: "INTERNAL_ERROR",
+        message: "Worker blocked by Content Security Policy",
       });
-
-      expect(result.nodes.length).toBeGreaterThan(0);
-      expect(warnSpy).toHaveBeenCalledWith(
-        expect.stringContaining("Failed to instantiate Web Worker"),
-        expect.any(Error),
-      );
     });
   });
 
