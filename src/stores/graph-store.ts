@@ -678,7 +678,16 @@ export const useGraphStore = create<GraphStore>((set, get) => ({
       return;
     }
 
-    // Directory or external module
+    // External module: select node without altering active source navigation
+    if (
+      nodeId.startsWith("ext:") ||
+      Boolean(get().graph?.externalModules[nodeId])
+    ) {
+      set({ selectedNodeId: nodeId });
+      return;
+    }
+
+    // Directory
     set({ selectedNodeId: nodeId, selectedFileId: null, activeTarget: null });
   },
 

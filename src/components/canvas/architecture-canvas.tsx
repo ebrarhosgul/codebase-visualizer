@@ -178,6 +178,7 @@ function ArchitectureCanvasInner({
       const edge = currentGraph?.edges[edgeId];
       setPickerIds([]);
       if (!edge) return;
+      const fromNodeIsolation = isolationRef.current?.mode === "node";
       setActiveTrace({
         id: `trace:dependency:${edge.id}`,
         sourceNodeId: edge.sourceId,
@@ -188,7 +189,17 @@ function ArchitectureCanvasInner({
         rationale: null,
         createdAt: new Date().toISOString(),
       });
-      useGraphStore.setState({ activeStepIndex: 0 });
+      if (fromNodeIsolation) {
+        skipNextTraceResetRef.current = true;
+        focusStripOnEntryRef.current = true;
+        enteringIsolationRef.current = true;
+        useGraphStore.setState({ activeStepIndex: 0, isPathIsolated: true });
+        const nextIsolation: IsolationState = { mode: "path" };
+        isolationRef.current = nextIsolation;
+        setIsolation(nextIsolation);
+      } else {
+        useGraphStore.setState({ activeStepIndex: 0 });
+      }
     },
     [setActiveTrace],
   );
@@ -299,15 +310,29 @@ function ArchitectureCanvasInner({
       : undefined,
   );
 
-  const [view, setView] = React.useState<"map" | "isolated" | "file">("map");
-  const [fileFocus, setFileFocus] = React.useState<{
-    readonly fileId: string;
-    readonly scope: FileDependencyScope;
-  } | null>(null);
+  type IsolationState =
+    | {
+        readonly mode: "node";
+        readonly focusedNodeId: string;
+        readonly dependencyScope: FileDependencyScope;
+      }
+    | {
+        readonly mode: "path";
+      };
+
+  const [isolation, setIsolation] = React.useState<IsolationState | null>(null);
+  const view: "map" | "isolated" = isolation ? "isolated" : "map";
+  const nodeFocus = isolation?.mode === "node" ? isolation : null;
+  const isPathIsolation = isolation?.mode === "path";
   const lastTreeTargetRef = React.useRef<typeof activeTarget>(null);
   const skipTreeFileFocusRef = React.useRef<typeof activeTarget>(null);
-  const viewRef = React.useRef(view);
+  const skipNextTraceResetRef = React.useRef(false);
+  const isolationRef = React.useRef<IsolationState | null>(isolation);
+  isolationRef.current = isolation;
+  const viewRef = React.useRef<"map" | "isolated">(view);
   viewRef.current = view;
+  const appliedFilterKeyRef = React.useRef(appliedFilterKey);
+  appliedFilterKeyRef.current = appliedFilterKey;
   const canvasElementRef = React.useRef<HTMLDivElement>(null);
   const toolbarRef = React.useRef<HTMLDivElement>(null);
   const overviewRef = React.useRef<HTMLButtonElement>(null);
@@ -495,27 +520,32 @@ function ArchitectureCanvasInner({
       skipCamera = false,
       focusControl: "overview" | "isolate" | null = null,
     ) => {
-      const wasIsolated = viewRef.current === "isolated";
-      const wasFileView = viewRef.current === "file";
-      setView("map");
-      if (wasFileView) {
-        setFileFocus(null);
-        if (overview) setOverviewTarget(useGraphStore.getState().activeTarget);
+      const previousIsolation = isolationRef.current;
+      const wasIsolated = previousIsolation !== null;
+      const wasNodeIsolation = previousIsolation?.mode === "node";
+      isolationRef.current = null;
+      setIsolation(null);
+      if (wasNodeIsolation && overview) {
+        setOverviewTarget(useGraphStore.getState().activeTarget);
       }
       useGraphStore.getState().setPathIsolated(false);
       viewRef.current = "map";
       if (!skipCamera) {
         const saved = mapCameraRef.current;
-        if (
+        const canRestoreSaved =
           !overview &&
           saved &&
-          saved.key === requestedFilterKey &&
-          setViewport
-        ) {
+          saved.key === appliedFilterKey &&
+          (appliedFilterKey === requestedFilterKey || !isCalculatingLayout) &&
+          setViewport;
+        if (canRestoreSaved) {
           scheduleCameraRaf(() => {
             void setViewport(saved.viewport, { duration: 0 });
           });
-        } else if (appliedFilterKey === requestedFilterKey) {
+        } else if (
+          appliedFilterKey === requestedFilterKey ||
+          !isCalculatingLayout
+        ) {
           scheduleCameraRaf(() => fitCurrent(0));
         } else {
           pendingFitRef.current = true;
@@ -524,7 +554,7 @@ function ArchitectureCanvasInner({
         pendingFitRef.current = false;
         cancelPendingCameraRaf();
       }
-      if ((wasIsolated || wasFileView) && !skipCamera && focusControl) {
+      if (wasIsolated && !skipCamera && focusControl) {
         requestAnimationFrame(() => {
           (focusControl === "overview"
             ? overviewRef.current
@@ -536,6 +566,7 @@ function ArchitectureCanvasInner({
     [
       requestedFilterKey,
       appliedFilterKey,
+      isCalculatingLayout,
       fitCurrent,
       setViewport,
       scheduleCameraRaf,
@@ -543,44 +574,76 @@ function ArchitectureCanvasInner({
     ],
   );
 
-  const openFileFocus = useCallback(
-    (fileId: string, keepScope = false) => {
+  const openNodeIsolation = useCallback(
+    (focusedNodeId: string, keepScope = false) => {
       cancelPendingCameraRaf();
       pendingFitRef.current = false;
       pendingRevealFitRef.current = false;
       pendingZoomAnchorRef.current = null;
+      // Capture map camera only on initial map -> isolated entry, not on neighbor focus shifts.
+      if (!isolationRef.current && getViewportRef.current) {
+        mapCameraRef.current = {
+          viewport: getViewportRef.current(),
+          key: appliedFilterKeyRef.current,
+        };
+      }
       setRevealPath(false);
       setPickerIds([]);
       setPathNotice("");
-      viewRef.current = "file";
-      setView("file");
-      setFileFocus((current) =>
-        keepScope && current?.fileId === fileId
-          ? current
-          : { fileId, scope: "direct" },
-      );
-      if (useGraphStore.getState().activeTrace)
+      useGraphStore.getState().setPathIsolated(false);
+      if (useGraphStore.getState().activeTrace) {
         useGraphStore.getState().clearTrace();
+      }
+      const nextScope: FileDependencyScope =
+        keepScope && isolationRef.current?.mode === "node"
+          ? isolationRef.current.dependencyScope
+          : "direct";
+      const nextIsolation: IsolationState = {
+        mode: "node",
+        focusedNodeId,
+        dependencyScope: nextScope,
+      };
+      isolationRef.current = nextIsolation;
+      viewRef.current = "isolated";
+      setIsolation(nextIsolation);
     },
     [cancelPendingCameraRaf],
   );
 
   const openNode = useCallback(
-    (id: string, enterFileFocus = false) => {
+    (id: string) => {
       const state = useGraphStore.getState();
-      const isFile = Boolean(state.graph?.files[id]);
-      const shouldEnterFileFocus =
-        isFile && (enterFileFocus || viewRef.current === "file");
-      if (shouldEnterFileFocus) openFileFocus(id, true);
+      const currentGraph = state.graph;
+      if (!currentGraph) return;
+
+      // Collapsed folders keep existing folder selection and toggle behavior.
+      if (id.startsWith("folder-group:") || currentGraph.directories[id]) {
+        selectNode(id);
+        return;
+      }
+
+      const file = currentGraph.files[id];
+      const symbol = currentGraph.symbols[id];
+      const external = currentGraph.externalModules[id];
+
+      if (!file && !symbol && !external) {
+        setPathNotice("The selected item is no longer available.");
+        return;
+      }
+
+      const focusId = symbol ? symbol.fileId : id;
+      const keepScope = isolationRef.current?.mode === "node";
+      openNodeIsolation(focusId, keepScope);
       selectNode(id);
-      setActiveRightTab("code");
-      const workspace = useWorkspaceStore.getState();
-      workspace.setRightPanelCollapsed(false);
-      if (workspace.isSmallScreen && !shouldEnterFileFocus) {
-        workspace.setRightDrawerOpen(true);
+
+      // External nodes select without altering source code navigation.
+      if (file || symbol) {
+        setActiveRightTab("code");
+        const workspace = useWorkspaceStore.getState();
+        workspace.setRightPanelCollapsed(false);
       }
     },
-    [openFileFocus, selectNode, setActiveRightTab],
+    [openNodeIsolation, selectNode, setActiveRightTab],
   );
 
   const fileDependencyIndex = useMemo(
@@ -602,14 +665,14 @@ function ArchitectureCanvasInner({
 
   const withFileAction = useCallback(
     (node: CodebaseReactFlowNode): CodebaseReactFlowNode =>
-      node.type === "file"
+      node.type === "file" || node.type === "external"
         ? {
             ...node,
             focusable: false,
             data: {
               ...node.data,
               importerCount: importerCounts.get(node.id) ?? 0,
-              onOpenFile: () => openNode(node.id, true),
+              onOpenFile: () => openNode(node.id),
             },
           }
         : node,
@@ -638,8 +701,13 @@ function ArchitectureCanvasInner({
 
   useEffect(() => {
     if (previousTraceRef.current !== pathActivationSequence) {
-      if (viewRef.current === "isolated") returnToMap();
-      if (viewRef.current === "file" && activeTrace) returnToMap(true);
+      if (skipNextTraceResetRef.current) {
+        skipNextTraceResetRef.current = false;
+      } else if (isolationRef.current) {
+        returnToMap(
+          isolationRef.current.mode === "node" && Boolean(activeTrace),
+        );
+      }
       setRevealPath(false);
       pendingRevealFitRef.current = false;
       previousTraceRef.current = pathActivationSequence;
@@ -647,7 +715,7 @@ function ArchitectureCanvasInner({
   }, [pathActivationSequence, returnToMap, activeTrace]);
 
   useEffect(() => {
-    if (!isPathIsolated && viewRef.current === "isolated") {
+    if (!isPathIsolated && isolationRef.current?.mode === "path") {
       const currentTarget = useGraphStore.getState().activeTarget;
       const hasPendingExternalTarget = Boolean(
         currentTarget &&
@@ -661,9 +729,9 @@ function ArchitectureCanvasInner({
   }, [isPathIsolated, returnToMap]);
 
   useEffect(() => {
-    setView("map");
+    isolationRef.current = null;
+    setIsolation(null);
     viewRef.current = "map";
-    setFileFocus(null);
     setOverviewTarget(null);
     useGraphStore.getState().setPathIsolated(false);
     setRevealPath(false);
@@ -693,12 +761,12 @@ function ArchitectureCanvasInner({
       skipTreeFileFocusRef.current = null;
       return;
     }
-    if (viewRef.current === "isolated") {
+    if (isolationRef.current?.mode === "path") {
       if (!isPathIsolated) returnToMap(false, true);
       return;
     }
-    openFileFocus(activeTarget.fileId);
-  }, [activeTarget, graph, openFileFocus, isPathIsolated, returnToMap]);
+    openNodeIsolation(activeTarget.fileId, false);
+  }, [activeTarget, graph, openNodeIsolation, isPathIsolated, returnToMap]);
 
   useEffect(() => {
     const element = canvasElementRef.current;
@@ -743,12 +811,14 @@ function ArchitectureCanvasInner({
     if (
       !graph ||
       !fileDependencyIndex ||
-      !fileFocus ||
-      !graph.files[fileFocus.fileId]
+      !nodeFocus ||
+      (!graph.files[nodeFocus.focusedNodeId] &&
+        !graph.externalModules[nodeFocus.focusedNodeId])
     )
       return null;
     const projection = projectFileDependencies(graph, fileDependencyIndex, {
-      ...fileFocus,
+      fileId: nodeFocus.focusedNodeId,
+      scope: nodeFocus.dependencyScope,
       hideSupport,
       hideExternal,
     });
@@ -759,20 +829,44 @@ function ArchitectureCanvasInner({
   }, [
     graph,
     fileDependencyIndex,
-    fileFocus,
+    nodeFocus,
     hideSupport,
     hideExternal,
     withFileAction,
   ]);
 
   useEffect(() => {
-    if (!fileProjection) return;
+    if (!fileProjection || !nodeFocus) return;
+    const targetId = nodeFocus.focusedNodeId;
     const frame = requestAnimationFrame(() => {
-      if (viewRef.current === "file")
-        fitNodes(fileProjection.nodes, 0, fileFocus?.fileId);
+      if (isolationRef.current?.mode === "node") {
+        fitNodes(fileProjection.nodes, 0, targetId);
+        const activeTag = document.activeElement?.tagName;
+        if (activeTag !== "INPUT" && activeTag !== "TEXTAREA") {
+          const card = canvasElementRef.current?.querySelector<HTMLElement>(
+            `[data-node-id="${targetId.replace(/"/g, '\\"')}"] button, [data-node-id="${targetId.replace(/"/g, '\\"')}"]`,
+          );
+          card?.focus({ preventScroll: true });
+        }
+      }
     });
     return () => cancelAnimationFrame(frame);
-  }, [fileProjection, fitNodes, fileFocus?.fileId]);
+  }, [fileProjection, fitNodes, nodeFocus]);
+
+  // Pressing Escape closes an open dependency picker first (handled by Dialog),
+  // or exits isolation using Back to map camera rules.
+  useEffect(() => {
+    if (!isolation || pickerIds.length > 0 || isNarrowMenuOpen) return;
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      const activeTag = document.activeElement?.tagName;
+      if (activeTag === "INPUT" || activeTag === "TEXTAREA") return;
+      event.preventDefault();
+      returnToMap(false, false, "overview");
+    };
+    window.addEventListener("keydown", handleEscape);
+    return () => window.removeEventListener("keydown", handleEscape);
+  }, [isolation, pickerIds.length, isNarrowMenuOpen, returnToMap]);
 
   // Close narrow controls menu on Escape or outside click, or when returning to desktop width
   useEffect(() => {
@@ -829,7 +923,6 @@ function ArchitectureCanvasInner({
                   ]
                 )[2]
               : "",
-            isNarrowCanvas,
             theme === "dark" ? "#d1beff" : "#5830b6",
           )
         : null,
@@ -840,7 +933,6 @@ function ArchitectureCanvasInner({
       layoutEdges,
       revealPath,
       appliedFilterKey,
-      isNarrowCanvas,
       theme,
     ],
   );
@@ -1028,9 +1120,8 @@ function ArchitectureCanvasInner({
   );
   const mapEdges = useMemo(() => {
     if (activeTrace) return routedEdges;
-    if (inspectionZoom || highlightNodeId) return routedEdges;
-    return bundleOverviewEdges(layoutNodes, routedEdges);
-  }, [activeTrace, routedEdges, inspectionZoom, highlightNodeId, layoutNodes]);
+    return bundleOverviewEdges(layoutNodes, layoutEdges);
+  }, [activeTrace, routedEdges, layoutNodes, layoutEdges]);
   const focusedExtraEdges = useMemo(() => {
     if (!graph || !activeTrace) return EMPTY_FLOW_EDGES;
     if (revealPath) return revealEdges;
@@ -1339,7 +1430,7 @@ function ArchitectureCanvasInner({
         ariaRole: "button",
         ariaLabel:
           edge.type === "folderBundle"
-            ? `Expand ${members.length} dependencies from ${sourceLabel} to ${targetLabel}`
+            ? `${sourceLabel} to ${targetLabel}, ${members.length} ${members.length === 1 ? "link" : "links"}`
             : graph && member
               ? dependencyLabel(graph, member)
               : `${members.length} dependencies from ${sourceLabel} to ${targetLabel}`,
@@ -1761,14 +1852,27 @@ function ArchitectureCanvasInner({
     if (!activeTarget || activeTarget.source === "canvas") {
       return;
     }
-    if (viewRef.current === "isolated" && isPathIsolated) return;
-    if (viewRef.current === "file") {
+    if (isolationRef.current?.mode === "path" && isPathIsolated) return;
+    if (isolationRef.current?.mode === "node") {
+      if (activeTarget.timestamp === lastHandledTargetTimestampRef.current) {
+        return;
+      }
       if (activeTarget.source === "tree") return;
       if (
-        activeTarget.source === "editor" &&
-        fileFocus?.fileId === activeTarget.fileId
-      )
+        activeTarget.source === "search" &&
+        useGraphStore.getState().graph?.files[activeTarget.fileId]
+      ) {
+        lastHandledTargetTimestampRef.current = activeTarget.timestamp;
+        openNodeIsolation(activeTarget.fileId, true);
         return;
+      }
+      if (
+        activeTarget.source === "editor" &&
+        nodeFocus?.focusedNodeId === activeTarget.fileId
+      ) {
+        lastHandledTargetTimestampRef.current = activeTarget.timestamp;
+        return;
+      }
       returnToMap(false, true);
     }
 
@@ -1890,7 +1994,8 @@ function ArchitectureCanvasInner({
     isFollowCursorActive,
     isPathIsolated,
     cancelPendingCameraRaf,
-    fileFocus?.fileId,
+    nodeFocus?.focusedNodeId,
+    openNodeIsolation,
     returnToMap,
     hasSymbols,
     inspectionZoom,
@@ -2167,7 +2272,7 @@ function ArchitectureCanvasInner({
 
   // Handle canvas background click to clear selection
   const handlePaneClick = useCallback(() => {
-    if (viewRef.current === "file") return;
+    if (isolationRef.current?.mode === "node") return;
     selectNode(null);
     lastCenteredTargetKeyRef.current = null;
   }, [selectNode]);
@@ -2476,10 +2581,17 @@ function ArchitectureCanvasInner({
   const displayStepNumber =
     activeStepIndex !== null ? activeStepIndex + 1 : null;
   const missingCount = pathProjection?.missingCount ?? 0;
-  const focusedFile = fileFocus ? graph.files[fileFocus.fileId] : undefined;
+  const focusedFile = nodeFocus
+    ? graph.files[nodeFocus.focusedNodeId]
+    : undefined;
+  const focusedExternal = nodeFocus
+    ? graph.externalModules[nodeFocus.focusedNodeId]
+    : undefined;
+  const focusedComponentName = focusedFile?.name ?? focusedExternal?.name;
+  const focusedComponentTitle = focusedFile?.path ?? focusedExternal?.name;
 
   const handleEnterIsolation = () => {
-    if (getViewport) {
+    if (!isolationRef.current && getViewport) {
       mapCameraRef.current = {
         viewport: getViewport(),
         key: appliedFilterKey,
@@ -2492,7 +2604,9 @@ function ArchitectureCanvasInner({
     } else {
       useGraphStore.getState().setPathIsolated(true);
     }
-    setView("isolated");
+    const nextIsolation: IsolationState = { mode: "path" };
+    isolationRef.current = nextIsolation;
+    setIsolation(nextIsolation);
   };
 
   const handlePreviousStep = () => {
@@ -2511,13 +2625,17 @@ function ArchitectureCanvasInner({
   const handleClearPath = () => {
     setRevealPath(false);
     pendingRevealFitRef.current = false;
-    if (view === "isolated") returnToMap();
+    if (isolationRef.current?.mode === "path") returnToMap();
     useGraphStore.getState().clearTrace();
   };
 
   const handleFitAction = () => {
     lastCenteredTargetKeyRef.current = null;
-    if (viewRef.current === "isolated") {
+    if (isolationRef.current?.mode === "node" && fileProjection) {
+      fitNodes(fileProjection.nodes, cameraDuration(300));
+      return;
+    }
+    if (isolationRef.current?.mode === "path") {
       void fitView({
         padding: 0.2,
         maxZoom: 1,
@@ -2577,56 +2695,92 @@ function ArchitectureCanvasInner({
           !isSmallScreen && isRightCollapsed ? "right-12" : "right-3",
         )}
       >
-        {fileFocus && focusedFile ? (
+        {nodeFocus && focusedComponentName ? (
           <div
-            role="group"
-            aria-label="File dependency controls"
+            role="toolbar"
+            aria-label="Isolated component controls"
             className="pointer-events-auto flex max-w-full flex-wrap items-center gap-1.5 rounded-lg border border-border-default bg-surface-panel p-1.5 shadow-sm"
           >
             <Button
+              ref={overviewRef}
+              type="button"
+              size="sm"
+              variant="secondary"
+              onClick={() => returnToMap(true, false, "overview")}
+              className="gap-1.5"
+            >
+              <Compass className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Overview</span>
+            </Button>
+            <Button
               type="button"
               size="sm"
               variant="ghost"
-              onClick={() => returnToMap(true, false, "overview")}
+              onClick={() => returnToMap(false, false, "overview")}
               className="gap-1"
             >
               <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-              Back to repository
+              <span>Back to map</span>
             </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() =>
-                fileProjection &&
-                fitNodes(fileProjection.nodes, cameraDuration(200))
-              }
+            <div
+              role="group"
+              aria-label="Dependency scope"
+              className="inline-flex items-center rounded-md border border-border-subtle bg-surface-panel-secondary p-0.5"
             >
-              Fit view
-            </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={
+                  nodeFocus.dependencyScope === "direct" ? "primary" : "ghost"
+                }
+                aria-pressed={nodeFocus.dependencyScope === "direct"}
+                onClick={() =>
+                  setIsolation((current) =>
+                    current?.mode === "node"
+                      ? { ...current, dependencyScope: "direct" }
+                      : current,
+                  )
+                }
+              >
+                Direct
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={
+                  nodeFocus.dependencyScope === "full" ? "primary" : "ghost"
+                }
+                aria-pressed={nodeFocus.dependencyScope === "full"}
+                onClick={() =>
+                  setIsolation((current) =>
+                    current?.mode === "node"
+                      ? { ...current, dependencyScope: "full" }
+                      : current,
+                  )
+                }
+              >
+                Full
+              </Button>
+            </div>
+            {!isNarrowCanvas && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() =>
+                  fileProjection &&
+                  fitNodes(fileProjection.nodes, cameraDuration(200))
+                }
+              >
+                Fit view
+              </Button>
+            )}
             <span
-              title={focusedFile.path}
+              title={focusedComponentTitle}
               className="order-last min-w-0 max-w-full truncate px-1 text-xs font-medium text-text-secondary"
             >
-              {focusedFile.name}
+              {focusedComponentName}
             </span>
-            <Button
-              type="button"
-              size="sm"
-              variant={fileFocus.scope === "direct" ? "primary" : "secondary"}
-              onClick={() =>
-                setFileFocus(
-                  (current) =>
-                    current && {
-                      ...current,
-                      scope: current.scope === "direct" ? "full" : "direct",
-                    },
-                )
-              }
-            >
-              {fileFocus.scope === "direct"
-                ? "Show full path in repo"
-                : "Show direct paths"}
-            </Button>
           </div>
         ) : isNarrowCanvas ? (
           <>
@@ -2942,9 +3096,9 @@ function ArchitectureCanvasInner({
 
       {/* Screen reader status live region (view switches & path reveal notices) */}
       <span className="sr-only" role="status">
-        {fileFocus && focusedFile
-          ? `${fileFocus.scope === "direct" ? "Direct dependencies" : "Full repository dependency chain"} for ${focusedFile.path}`
-          : view === "isolated"
+        {nodeFocus && focusedComponentTitle
+          ? `${nodeFocus.dependencyScope === "direct" ? "Direct dependencies" : "Full repository dependency chain"} for ${focusedComponentTitle}`
+          : isPathIsolation
             ? "Path view"
             : "Map view"}
         {activeTrace && pathSummaryTitle ? ` · ${pathSummaryTitle}` : ""}
@@ -2957,7 +3111,7 @@ function ArchitectureCanvasInner({
 
       {fileProjection && fileEdges.length === 0 && (
         <p className="pointer-events-none absolute bottom-3 left-3 z-10 rounded-lg border border-border-default bg-surface-panel px-3 py-2 text-xs text-text-secondary">
-          No import or re-export paths to show.
+          No dependencies to show.
         </p>
       )}
 
@@ -3076,29 +3230,27 @@ function ArchitectureCanvasInner({
       </Dialog>
 
       <ReactFlow
-        nodes={
-          fileProjection?.nodes ?? (view === "isolated" ? stripNodes : nodes)
-        }
+        nodes={fileProjection?.nodes ?? (isPathIsolation ? stripNodes : nodes)}
         edges={
-          fileProjection ? fileEdges : view === "isolated" ? stripEdges : edges
+          fileProjection ? fileEdges : isPathIsolation ? stripEdges : edges
         }
         colorMode={theme === "light" ? "light" : "dark"}
         onNodesChange={
           fileProjection
             ? undefined
-            : view === "isolated"
+            : isPathIsolation
               ? onStripNodesChange
               : onNodesChange
         }
         onEdgesChange={
           fileProjection
             ? undefined
-            : view === "isolated"
+            : isPathIsolation
               ? onStripEdgesChange
               : onEdgesChange
         }
         onNodeClick={
-          view === "isolated"
+          isPathIsolation
             ? (_, node) => {
                 if (node.id.startsWith("path-step:"))
                   selectPathSlot(Number(node.id.slice("path-step:".length)));

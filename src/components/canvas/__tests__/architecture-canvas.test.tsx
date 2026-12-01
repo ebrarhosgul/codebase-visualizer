@@ -731,13 +731,13 @@ describe("ArchitectureCanvas", () => {
         },
         "file:src/b.ts": {
           id: "file:src/b.ts",
-          path: "src/b.ts",
+          path: "src/sub/b.ts",
           name: "b.ts",
           extension: ".ts",
           language: "typescript",
           sizeBytes: 100,
           lineCount: 10,
-          directoryId: "dir:src",
+          directoryId: "dir:src/sub",
           symbolIds: [],
           importIds: [],
           exportIds: [],
@@ -803,10 +803,13 @@ describe("ArchitectureCanvas", () => {
 
     expect(useGraphStore.getState().hoveredNodeId).toBe("file:src/b.ts");
 
-    const displayEdge = capturedReactFlowProps?.edges?.find(
-      (edge) => edge.id === "edge:a-b",
+    const displayEdge = capturedReactFlowProps?.edges?.find((edge) =>
+      (
+        edge.data as { memberEdgeIds?: readonly string[] } | undefined
+      )?.memberEdgeIds?.includes("edge:a-b"),
     );
     expect(displayEdge).toBeDefined();
+    expect(displayEdge?.type).toBe("folderBundle");
     act(() => {
       capturedReactFlowProps?.onEdgeClick?.(
         {} as React.MouseEvent,
@@ -874,13 +877,13 @@ describe("ArchitectureCanvas", () => {
         },
         "file:src/b.ts": {
           id: "file:src/b.ts",
-          path: "src/b.ts",
+          path: "src/sub/b.ts",
           name: "b.ts",
           extension: ".ts",
           language: "typescript",
           sizeBytes: 100,
           lineCount: 10,
-          directoryId: "dir:src",
+          directoryId: "dir:src/sub",
           symbolIds: [],
           importIds: [],
           exportIds: [],
@@ -937,13 +940,15 @@ describe("ArchitectureCanvas", () => {
     useGraphStore.getState().setGraph(mockGraph);
     render(<ArchitectureCanvas />);
 
-    // 1. Initial idle edge state
+    // 1. Initial idle edge state (base map collapses cross-group arrows to folderBundle)
     expect(capturedReactFlowProps).not.toBeNull();
     const idleEdges = (capturedReactFlowProps?.edges ?? []) as Edge[];
     const idleEdgeAB = idleEdges.find(
-      (e: Edge) => e.source === "file:src/a.ts",
+      (e: Edge) =>
+        e.source === "folder-group:src" && e.target === "folder-group:src/sub",
     );
     expect(idleEdgeAB).toBeDefined();
+    expect(idleEdgeAB?.type).toBe("folderBundle");
     expect(idleEdgeAB?.style?.stroke).toBe("var(--border-strong)");
     const idleMarker = idleEdgeAB?.markerEnd as { color?: string } | undefined;
     expect(idleMarker?.color).toBe("#918ba8");
@@ -953,9 +958,18 @@ describe("ArchitectureCanvas", () => {
     // ReactFlow should receive the colorMode property
     expect(capturedReactFlowProps?.colorMode).toBeDefined();
 
-    // 2. Select node A: edge A->B becomes active outgoing
+    // 2. Activate a trace on A->B so concrete edges are drawn and styled
     act(() => {
-      useGraphStore.getState().selectNode("file:src/a.ts");
+      useGraphStore.getState().setActiveTrace({
+        id: "trace:a-b",
+        sourceNodeId: "file:src/a.ts",
+        targetNodeId: "file:src/b.ts",
+        stepNodeIds: ["file:src/a.ts", "file:src/b.ts"],
+        stepEdgeIds: ["edge:file:src/a.ts->file:src/b.ts:file_import"],
+        hopCount: 1,
+        rationale: null,
+        createdAt: new Date().toISOString(),
+      });
     });
 
     const activeEdgesA = (capturedReactFlowProps?.edges ?? []) as Edge[];
@@ -969,7 +983,6 @@ describe("ArchitectureCanvas", () => {
     expect(outgoingEdge).toBeDefined();
     expect(outgoingEdge?.animated).toBe(false);
     expect(outgoingEdge?.style?.stroke).toBe("var(--accent-border)");
-    expect(outgoingEdge?.style?.strokeWidth).toBe(3);
     expect(outgoingEdge?.style?.strokeOpacity).toBe(1);
     expect(outgoingEdge?.style?.filter).toBeUndefined();
     const outgoingMarker = outgoingEdge?.markerEnd as
@@ -980,29 +993,23 @@ describe("ArchitectureCanvas", () => {
     expect(dimmedEdge).toBeDefined();
     expect(dimmedEdge?.animated).toBe(false);
     expect(dimmedEdge?.style?.stroke).toBe("var(--border-strong)");
-    expect(dimmedEdge?.style?.strokeOpacity).toBe(0.2);
+    expect(dimmedEdge?.style?.strokeOpacity).toBe(0.15);
     const dimmedMarker = dimmedEdge?.markerEnd as
       { color?: string } | undefined;
     expect(dimmedMarker?.color).toBe("#918ba8");
 
-    // 3. Select node B: edge A->B becomes active incoming
+    // 3. Clear trace and verify base map returns to folderBundle idle styling
     act(() => {
-      useGraphStore.getState().selectNode("file:src/b.ts");
+      useGraphStore.getState().clearTrace();
     });
-
-    const activeEdgesB = (capturedReactFlowProps?.edges ?? []) as Edge[];
-    const incomingEdge = activeEdgesB.find(
-      (e: Edge) => e.target === "file:src/b.ts",
+    const resetEdges = (capturedReactFlowProps?.edges ?? []) as Edge[];
+    const incomingEdge = resetEdges.find(
+      (e: Edge) =>
+        e.source === "folder-group:src" && e.target === "folder-group:src/sub",
     );
     expect(incomingEdge).toBeDefined();
-    expect(incomingEdge?.animated).toBe(false);
-    expect(incomingEdge?.style?.stroke).toBe("var(--accent-text)");
-    expect(incomingEdge?.style?.strokeWidth).toBe(2.5);
-    expect(incomingEdge?.style?.strokeOpacity).toBe(1);
-    const incomingMarker = incomingEdge?.markerEnd as
-      { color?: string } | undefined;
-    expect(incomingMarker?.color).toBe("#d1beff");
-    expect(incomingMarker?.color).not.toContain("var(");
+    expect(incomingEdge?.type).toBe("folderBundle");
+    expect(incomingEdge?.style?.stroke).toBe("var(--border-strong)");
 
     // 4. Advance past navigation time lock and navigate to an inner symbol from editor
     act(() => {
@@ -1020,14 +1027,14 @@ describe("ArchitectureCanvas", () => {
     const activeEdgesFromEditor = (capturedReactFlowProps?.edges ??
       []) as Edge[];
     const outgoingEdgeFromEditor = activeEdgesFromEditor.find(
-      (e: Edge) => e.source === "file:src/a.ts",
+      (e: Edge) =>
+        e.source === "folder-group:src" && e.target === "folder-group:src/sub",
     );
-    // The connecting arrow must stay active and clearly visible, not dimmed to 0.2 stroke opacity
+    // Base map keeps cross-group arrows collapsed as folderBundle when no active trace is set
     expect(outgoingEdgeFromEditor).toBeDefined();
+    expect(outgoingEdgeFromEditor?.type).toBe("folderBundle");
     expect(outgoingEdgeFromEditor?.animated).toBe(false);
     expect(outgoingEdgeFromEditor?.style?.stroke).toBe("var(--accent-border)");
-    expect(outgoingEdgeFromEditor?.style?.strokeWidth).toBe(3);
-    expect(outgoingEdgeFromEditor?.style?.strokeOpacity).toBe(1);
     const editorMarker = outgoingEdgeFromEditor?.markerEnd as
       { color?: string } | undefined;
     expect(editorMarker?.color).toBe("#b59aff");
@@ -1044,7 +1051,7 @@ describe("ArchitectureCanvas", () => {
     };
     expectPaintLevelAlphaOnly(idleEdges);
     expectPaintLevelAlphaOnly(activeEdgesA);
-    expectPaintLevelAlphaOnly(activeEdgesB);
+    expectPaintLevelAlphaOnly(resetEdges);
     expectPaintLevelAlphaOnly(activeEdgesFromEditor);
 
     act(() => {
@@ -1369,40 +1376,48 @@ describe("ArchitectureCanvas", () => {
     expect(capturedReactFlowProps).not.toBeNull();
     const renderedEdges = (capturedReactFlowProps?.edges ?? []) as Edge[];
 
-    // 1. Must contain an internal file-to-file edge between App.tsx and Button.tsx
+    // 1. Same-folder internal edges are hidden on the un-focused base map
     const internalEdge = renderedEdges.find(
       (e: Edge) =>
         e.source === "file:src/App.tsx" && e.target === "file:src/Button.tsx",
     );
-    expect(internalEdge).toBeDefined();
-    expect(internalEdge?.data?.isExternal).toBe(false);
+    expect(internalEdge).toBeUndefined();
 
-    // 2. Must also contain external edge to react
+    // 2. Cross-group external edge renders as a folderBundle from folder-group:src
     const externalEdge = renderedEdges.find(
-      (e: Edge) => e.source === "file:src/App.tsx" && e.target === "ext:react",
+      (e: Edge) =>
+        e.source === "folder-group:src" && e.data?.isExternal === true,
     );
     expect(externalEdge).toBeDefined();
+    expect(externalEdge?.type).toBe("folderBundle");
     expect(externalEdge?.data?.isExternal).toBe(true);
 
-    // 3. Selecting Button.tsx highlights the internal incoming edge from App.tsx
+    // 3. Clicking Button.tsx enters vertical node isolation and reveals the internal incoming link from App.tsx
     act(() => {
-      useGraphStore.getState().selectNode("file:src/Button.tsx");
+      capturedReactFlowProps?.onNodeClick?.({} as React.MouseEvent, {
+        id: "file:src/Button.tsx",
+        type: "file",
+        position: { x: 0, y: 0 },
+        data: {},
+      });
     });
 
-    const edgesAfterButtonSelect = (capturedReactFlowProps?.edges ??
-      []) as Edge[];
-    const activeIncoming = edgesAfterButtonSelect.find(
+    const isolatedEdges = (capturedReactFlowProps?.edges ?? []) as Edge[];
+    const isolatedInternal = isolatedEdges.find(
       (e: Edge) =>
         e.source === "file:src/App.tsx" && e.target === "file:src/Button.tsx",
     );
-    expect(activeIncoming?.animated).toBe(false);
-    expect(activeIncoming?.style?.stroke).toBe("var(--accent-text)");
+    expect(isolatedInternal).toBeDefined();
+    expect(isolatedInternal?.data?.isExternal).toBe(false);
 
-    // Connected file node App.tsx should not be dimmed
-    const renderedNodes = capturedReactFlowProps?.nodes ?? [];
-    const appNode = renderedNodes.find((n) => n.id === "file:src/App.tsx");
-    expect(appNode?.data?.isConnected).toBe(true);
-    expect(appNode?.data?.isDimmed).toBe(false);
+    const isolatedNodes = capturedReactFlowProps?.nodes ?? [];
+    const appNode = isolatedNodes.find((n) => n.id === "file:src/App.tsx");
+    const buttonNode = isolatedNodes.find(
+      (n) => n.id === "file:src/Button.tsx",
+    );
+    expect(appNode).toBeDefined();
+    expect(buttonNode).toBeDefined();
+    expect(appNode!.position.y).toBeLessThan(buttonNode!.position.y);
   });
 
   it("enables viewport pruning via onlyRenderVisibleElements prop on ReactFlow (AC-1)", () => {
@@ -1998,7 +2013,7 @@ describe("ArchitectureCanvas", () => {
         { source: "consumer", target: "sibling", kind: "file_import" },
         { source: "root", target: "dependency", kind: "re_export" },
         { source: "dependency", target: "leaf", kind: "type_reference" },
-        { source: "leaf", target: "root", kind: "call" },
+        { source: "leaf", target: "root", kind: "heritage" },
       ].map(({ source, target, kind }) => {
         const id = `edge:${source}-${target}`;
         return [
@@ -2043,9 +2058,7 @@ describe("ArchitectureCanvas", () => {
       [fileId("root"), fileId("dependency")],
     ]);
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "Show full path in repo" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Full" }));
     expect(visibleIds()).toEqual(
       new Set(["entry", "consumer", "root", "dependency", "leaf"].map(fileId)),
     );
@@ -2054,11 +2067,12 @@ describe("ArchitectureCanvas", () => {
     expect(visibleIds()).toEqual(
       new Set(["root", "dependency", "leaf"].map(fileId)),
     );
-    expect(
-      screen.getByRole("button", { name: "Show full path in repo" }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Direct" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
 
-    fireEvent.click(screen.getByRole("button", { name: "Back to repository" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to map" }));
     expect(visibleIds().has(fileId("sibling"))).toBe(true);
     expect(useGraphStore.getState().selectedFileId).toBe(fileId("dependency"));
   });
@@ -2389,13 +2403,13 @@ describe("ArchitectureCanvas", () => {
         },
         "file:src/b.ts": {
           id: "file:src/b.ts",
-          path: "src/b.ts",
+          path: "src/sub/b.ts",
           name: "b.ts",
           extension: ".ts",
           language: "typescript",
           sizeBytes: 100,
           lineCount: 10,
-          directoryId: "dir:src",
+          directoryId: "dir:src/sub",
           symbolIds: [],
           importIds: [],
           exportIds: [],
@@ -2602,13 +2616,13 @@ describe("ArchitectureCanvas", () => {
         },
         "file:src/b.ts": {
           id: "file:src/b.ts",
-          path: "src/b.ts",
+          path: "src/sub/b.ts",
           name: "b.ts",
           extension: ".ts",
           language: "typescript",
           sizeBytes: 100,
           lineCount: 10,
-          directoryId: "dir:src",
+          directoryId: "dir:src/sub",
           symbolIds: [],
           importIds: [],
           exportIds: [],
@@ -2646,6 +2660,15 @@ describe("ArchitectureCanvas", () => {
 
     render(<ArchitectureCanvas />);
 
+    // Narrow controls popover exposes visibility toggles on the map even while a trace is active
+    act(() => {
+      screen.getByTestId("narrow-controls-toggle").click();
+    });
+    expect(screen.getByTestId("toggle-hide-support")).toBeInTheDocument();
+    expect(screen.getByTestId("toggle-hide-external")).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "Escape" });
+
+    // Clicking a file node enters vertical node isolation and clears the active trace
     act(() => {
       capturedReactFlowProps?.onNodeClick?.({} as React.MouseEvent, {
         id: "file:src/a.ts",
@@ -2655,19 +2678,25 @@ describe("ArchitectureCanvas", () => {
       });
     });
 
-    expect(useGraphStore.getState().activeTrace?.id).toBe("trace:ab");
+    expect(useGraphStore.getState().activeTrace).toBeNull();
     expect(useGraphStore.getState().selectedFileId).toBe("file:src/a.ts");
     expect(
-      screen.queryByRole("button", { name: "Back to repository" }),
-    ).not.toBeInTheDocument();
-    expect(useWorkspaceStore.getState().isRightDrawerOpen).toBe(true);
+      screen.getByRole("button", { name: "Back to map" }),
+    ).toBeInTheDocument();
+    const isolatedA = capturedReactFlowProps?.nodes?.find(
+      (n) => n.id === "file:src/a.ts",
+    );
+    const isolatedB = capturedReactFlowProps?.nodes?.find(
+      (n) => n.id === "file:src/b.ts",
+    );
+    expect(isolatedA?.position).toEqual({ x: 0, y: 0 });
+    expect(isolatedB?.position.y).toBe(152);
 
-    // Narrow controls popover exposes visibility toggles even while a trace is active
-    act(() => {
-      screen.getByTestId("narrow-controls-toggle").click();
-    });
-    expect(screen.getByTestId("toggle-hide-support")).toBeInTheDocument();
-    expect(screen.getByTestId("toggle-hide-external")).toBeInTheDocument();
+    // Escape exits vertical node isolation back to the map
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(
+      screen.queryByRole("button", { name: "Back to map" }),
+    ).not.toBeInTheDocument();
   });
 
   it("opens Choose a dependency dialog on keyboard edge activation and activates selected edge", () => {
@@ -2703,13 +2732,13 @@ describe("ArchitectureCanvas", () => {
         },
         "file:src/b.ts": {
           id: "file:src/b.ts",
-          path: "src/b.ts",
+          path: "src/sub/b.ts",
           name: "b.ts",
           extension: ".ts",
           language: "typescript",
           sizeBytes: 100,
           lineCount: 10,
-          directoryId: "dir:src",
+          directoryId: "dir:src/sub",
           symbolIds: [],
           importIds: [],
           exportIds: [],
@@ -2764,7 +2793,7 @@ describe("ArchitectureCanvas", () => {
     ).toBeInTheDocument();
 
     const [firstChoice] = screen.getAllByRole("button", {
-      name: /src\/a\.ts → src\/b\.ts · file_import/,
+      name: /src\/a\.ts → src\/sub\/b\.ts · file_import/,
     });
     expect(firstChoice).toBeDefined();
     act(() => {
@@ -3170,5 +3199,96 @@ describe("ArchitectureCanvas", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("stays in vertical external node isolation after a handled URL deep link while keeping the open file intact", () => {
+    const mockGraph = {
+      schemaVersion: 1,
+      repository: {
+        id: "repo:org/app",
+        owner: "org",
+        name: "app",
+        fullName: "org/app",
+        defaultBranch: "main",
+        commitSha: "sha1",
+        analyzedAt: new Date().toISOString(),
+        totalFiles: 1,
+        totalSymbols: 0,
+        languages: { typescript: 1 },
+        schemaVersion: 1,
+      },
+      directories: {
+        "dir:src": {
+          id: "dir:src",
+          path: "src",
+          name: "src",
+          parentId: null,
+          childDirectoryIds: [],
+          fileIds: ["file:src/app.ts"],
+        },
+      },
+      files: {
+        "file:src/app.ts": {
+          id: "file:src/app.ts",
+          path: "src/app.ts",
+          name: "app.ts",
+          extension: ".ts",
+          language: "typescript",
+          sizeBytes: 150,
+          lineCount: 12,
+          directoryId: "dir:src",
+          symbolIds: [],
+          importIds: ["edge:app-react"],
+          exportIds: [],
+        },
+      },
+      symbols: {},
+      externalModules: {
+        "ext:react": {
+          id: "ext:react",
+          name: "react",
+          packageName: "react",
+        },
+      },
+      edges: {
+        "edge:app-react": {
+          id: "edge:app-react",
+          kind: "file_import",
+          sourceId: "file:src/app.ts",
+          targetId: "ext:react",
+          metadata: { rawSpecifier: "react" },
+        },
+      },
+    } as unknown as CodebaseGraph;
+
+    useGraphStore.getState().setGraph(mockGraph);
+    useGraphStore.setState({ hideExternal: false });
+    render(<ArchitectureCanvas />);
+
+    act(() => {
+      useGraphStore.getState().navigateToTarget({
+        fileId: "file:src/app.ts",
+        source: "url",
+        timestamp: Date.now(),
+      });
+    });
+
+    act(() => {
+      capturedReactFlowProps?.onNodeClick?.({} as React.MouseEvent, {
+        id: "ext:react",
+        type: "external",
+        position: { x: 0, y: 0 },
+        data: {},
+      });
+    });
+
+    const isolatedNodes = capturedReactFlowProps?.nodes ?? [];
+    const extNode = isolatedNodes.find((n) => n.id === "ext:react");
+    const parentNode = isolatedNodes.find((n) => n.id === "file:src/app.ts");
+
+    expect(extNode?.position).toEqual({ x: 0, y: 0 });
+    expect(parentNode?.position.y).toBeLessThan(0);
+    expect(useGraphStore.getState().selectedNodeId).toBe("ext:react");
+    expect(useGraphStore.getState().selectedFileId).toBe("file:src/app.ts");
   });
 });

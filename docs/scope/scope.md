@@ -231,13 +231,13 @@ Make the repository map easier to scan and follow. Give nodes and groups room to
 **Spec:** [0015](../specs/0015-graph-layout-and-canvas-overhaul/index.md) · code in [canvas](../../src/components/canvas), [graph](../../src/graph), [use-async-graph-layout.ts](../../src/hooks/use-async-graph-layout.ts), [graph-store.ts](../../src/stores/graph-store.ts)
 - [x] Design it (spec): `/architect graph layout and canvas overhaul`
 - [x] Build it: `/develop graph layout and canvas overhaul`
-  - [x] Baseline and a complete dependency flow from layout to source and back (AC-1, AC-2, AC-3, AC-5, AC-8)
-  - [x] Folder spacing, overview bounds, and camera behavior (AC-1, AC-3, AC-4, AC-8)
-  - [x] Bundled dependencies, ordered traces, gaps, and temporary reveal (AC-2, AC-3, AC-4, AC-5, AC-6)
-  - [x] Narrow controls, layout recovery, and performance verification (AC-4, AC-5, AC-6, AC-7, AC-8)
+  - [x] Collapse base map cross group arrows to one per ordered group pair and hide internal same folder links (AC-1, AC-2, AC-8)
+  - [x] Unify node click into vertical parent and child isolated view with code sync and camera restore (AC-3, AC-5, AC-8)
+  - [x] Use vertical isolated path flow on all screen sizes while keeping narrow toolbar breakpoints (AC-3, AC-4, AC-5, AC-6)
+  - [x] Update tests, verify narrow controls and worker recovery, and confirm 60 FPS on the 300 node fixture (AC-1 through AC-8)
 - [x] Verify it: `/check verify graph layout and canvas overhaul`
-- [x] Test it: `/test graph layout and canvas overhaul`
-- [x] Review it: `/check review graph layout and canvas overhaul`
+- [ ] Test it: `/test graph layout and canvas overhaul`
+- [ ] Review it: `/check review graph layout and canvas overhaul`
 
 ## Deferred
 Out of scope for the current build pass, kept so the plan stays honest.

@@ -78,7 +78,7 @@ function stepCardMetadata(
   };
 }
 
-/** Creates one strip slot per occurrence, retaining gaps and canonical direction. */
+/** Creates one vertical strip slot per occurrence, retaining gaps and canonical direction. */
 export function projectPathStrip(
   graph: CodebaseGraph,
   trace: PathTrace,
@@ -86,7 +86,6 @@ export function projectPathStrip(
   mapEdges: readonly CodebaseReactFlowEdge[],
   reveal: boolean,
   appliedSearch = "",
-  vertical = false,
   markerColor?: string,
 ): PathProjection {
   const visibleIds = new Set(
@@ -119,6 +118,9 @@ export function projectPathStrip(
       ),
   );
 
+  // 80px card height + 48 graph units vertical gap between slots = 128 stride
+  const SLOT_STRIDE_Y = 128;
+
   for (const [index, id] of trace.stepNodeIds.entries()) {
     const exists = Boolean(
       graph.files[id] ||
@@ -133,9 +135,7 @@ export function projectPathStrip(
     nodes.push({
       id: `path-step:${index}`,
       type: "pathStep",
-      position: vertical
-        ? { x: 24, y: 24 + index * 144 }
-        : { x: 24 + index * 288, y: 24 },
+      position: { x: 24, y: 24 + index * SLOT_STRIDE_Y },
       data: {
         label: `${index + 1}. ${gap ? "Hidden step: " : ""}${fullLabel}`,
         stepNumber: index + 1,
@@ -145,15 +145,14 @@ export function projectPathStrip(
         entityKind: meta.entityKind,
         isGap: gap,
         fullLabel,
-        vertical,
       },
       ariaLabel: `Step ${index + 1}: ${gap ? "Hidden step: " : ""}${fullLabel}`,
       style: {
         width: 240,
         height: 80,
       },
-      sourcePosition: vertical ? Position.Bottom : Position.Right,
-      targetPosition: vertical ? Position.Top : Position.Left,
+      sourcePosition: Position.Bottom,
+      targetPosition: Position.Top,
       ariaRole: "button",
       draggable: false,
     });
@@ -195,9 +194,7 @@ export function projectPathStrip(
       nodes.push({
         id: `path-gap:${index}`,
         type: "pathGap",
-        position: vertical
-          ? { x: 120, y: 114 + index * 144 }
-          : { x: 264 + index * 288, y: 42 },
+        position: { x: 120, y: 116 + index * SLOT_STRIDE_Y },
         data: {
           label: "Link hidden",
         },

@@ -23,3 +23,12 @@ _Steps derived from spec 0015 acceptance criteria. `/check verify` runs these; `
 ## Acceptance-criteria coverage
 
 - AC-1 covered by overview fit, deep link, and `1.2` zoom inspection steps · AC-2 covered by single/bundled edge activation and picker steps · AC-3 covered by Isolate path, Back to map, and Overview steps · AC-4 covered by filter gap, Reveal hidden steps, and resize steps · AC-5 covered by source inspection, external target exit, and revision reset steps · AC-6 covered by narrow Controls menu, keyboard, theme, and reduced motion steps · AC-7 covered by rapid filter, worker timeout, Retry, and zero match steps · AC-8 covered by Chrome DevTools trace profiling and build commands
+
+
+## Revision 2026-12-02 (Group arrows and unified vertical isolation)
+
+- [x] Open a small and dense repository on the base map -> expect at most one directional `folderBundle` arrow per ordered pair of displayed groups across all base kinds (`file_import`, `re_export`, `call`, `type_reference`), single link pairs collapsed onto group boundaries, `N links` count labels when more than one member is bundled, and internal same folder links hidden until focus or isolation -> AC-1, AC-2
+- [x] Click a file, symbol, or external node on the base map -> expect vertical isolated view with parent dependents above (`y < 0`), the focused component centered at `(0, 0)`, and child dependencies below (`y > 0`), with code pane synced for files and symbols (no source change for external nodes); click a parent or child card to shift focus vertically; toggle `Direct` and `Full` scope; press `Escape` or click `Back to map` to restore the prior map camera -> AC-3, AC-5
+- [x] Click an edge inside vertical node isolation -> expect single member edges to switch directly to vertical isolated path view and multi member edges to open `Choose a dependency` first -> AC-2, AC-3
+- [x] Isolate an ordered path at desktop width (`1440x900`) and narrow width (`390x844`) and drag the pane across `640px` -> expect vertical top to bottom flow with 48 unit vertical gaps on every screen size while toolbar controls adapt at `640px` without rotating the graph -> AC-3, AC-4, AC-6
+- [x] Run `npx vitest run src/graph/__tests__/zoom-edges.test.ts src/graph/adapters/__tests__/file-dependency-view.test.ts src/components/canvas/__tests__/path-projection.test.ts src/components/canvas/__tests__/architecture-canvas.test.tsx` and `npm run typecheck && npm run lint && npm run build` -> all pass cleanly -> AC-1 through AC-8

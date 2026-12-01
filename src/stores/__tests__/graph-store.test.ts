@@ -46,6 +46,18 @@ describe("useGraphStore", () => {
     expect(useGraphStore.getState().selectedFileId).toBeNull();
   });
 
+  it("preserves selected file and active target when selecting an external node", () => {
+    useGraphStore.getState().selectNode("file:src/index.ts");
+    const targetBefore = useGraphStore.getState().activeTarget;
+
+    useGraphStore.getState().selectNode("ext:react");
+    const stateAfter = useGraphStore.getState();
+
+    expect(stateAfter.selectedNodeId).toBe("ext:react");
+    expect(stateAfter.selectedFileId).toBe("file:src/index.ts");
+    expect(stateAfter.activeTarget).toEqual(targetBefore);
+  });
+
   it("manually sets graph and repository data", () => {
     const mockGraph = {
       schemaVersion: 1,

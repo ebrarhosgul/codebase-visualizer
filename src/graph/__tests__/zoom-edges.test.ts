@@ -11,7 +11,7 @@ import {
 } from "../adapters/zoom-edges";
 
 describe("folder overview routing", () => {
-  it("bundles parallel folder connections and preserves individual reverse and internal links", () => {
+  it("collapses cross-group links to one directional folderBundle per ordered pair and hides internal same-folder links", () => {
     const folder = (
       id: string,
       x: number,
@@ -67,53 +67,66 @@ describe("folder overview routing", () => {
       ],
     );
     expect(
-      edges.map(({ source, target, data }) => [
+      edges.map(({ source, target, type, label, sourceHandle, data }) => ({
         source,
         target,
-        data?.memberEdgeIds,
-      ]),
+        type,
+        label,
+        sourceHandle,
+        members: data?.memberEdgeIds,
+      })),
     ).toEqual([
-      ["a", "b", ["a-b"]],
-      ["ui", "services", ["a-c", "b-c"]],
-      ["c", "a", ["c-a"]],
+      {
+        source: "services",
+        target: "ui",
+        type: "folderBundle",
+        label: undefined,
+        sourceHandle: "overview-reverse",
+        members: ["c-a"],
+      },
+      {
+        source: "ui",
+        target: "services",
+        type: "folderBundle",
+        label: "2 links",
+        sourceHandle: undefined,
+        members: ["a-c", "b-c"],
+      },
     ]);
-    expect(edges[1]?.type).toBe("folderBundle");
+    expect(edges[0]?.ariaLabel).toBe("services to ui, 1 link");
+    expect(edges[1]?.ariaLabel).toBe("ui to services, 2 links");
   });
 });
 
 describe("overview edge kinds", () => {
-  it("keeps different relationship kinds in separate bundles", () => {
-    const nodes = ["a", "b"].map((id) => ({
+  it("combines all base relationship kinds into one directional arrow per ordered pair", () => {
+    const nodes = ["a", "b"].map((id, index) => ({
       id,
-      position: { x: 0, y: 0 },
+      position: { x: index * 300, y: 0 },
       data: {
         entityType: "external",
         entity: { id, name: id, isExternal: true },
         label: id,
       },
     })) as CodebaseReactFlowNode[];
-    const edges = (["file_import", "file_import", "call", "call"] as const).map(
-      (kind, index) => ({
-        id: String(index),
-        source: "a",
-        target: "b",
-        data: {
-          kind,
-          weight: 1,
-          isExternal: false,
-          memberEdgeIds: [String(index)],
-        },
-      }),
-    ) as CodebaseReactFlowEdge[];
-    expect(
-      bundleOverviewEdges(nodes, edges).map((edge) => [
-        edge.data?.kind,
-        edge.data?.memberEdgeIds,
-      ]),
-    ).toEqual([
-      ["file_import", ["0", "1"]],
-      ["call", ["2", "3"]],
-    ]);
+    const edges = (
+      ["file_import", "re_export", "call", "type_reference"] as const
+    ).map((kind, index) => ({
+      id: String(index),
+      source: "a",
+      target: "b",
+      data: {
+        kind,
+        weight: 1,
+        isExternal: false,
+        memberEdgeIds: [String(index)],
+      },
+    })) as CodebaseReactFlowEdge[];
+    const bundled = bundleOverviewEdges(nodes, edges);
+    expect(bundled).toHaveLength(1);
+    expect(bundled[0]?.type).toBe("folderBundle");
+    expect(bundled[0]?.label).toBe("4 links");
+    expect(bundled[0]?.data?.memberEdgeIds).toEqual(["0", "1", "2", "3"]);
   });
 });
 

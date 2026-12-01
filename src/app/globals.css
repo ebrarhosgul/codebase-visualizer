@@ -265,6 +265,19 @@ body {
   stroke-width: calc(12px * var(--map-ink-scale, 1));
 }
 
+.react-flow__edge-textbg {
+  fill: var(--surface-panel);
+  stroke: var(--border-subtle);
+  stroke-width: 1px;
+}
+
+.react-flow__edge-text {
+  fill: var(--text-secondary);
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 11px;
+  font-weight: 500;
+}
+
 .welcome-field {
   background: var(--surface-canvas);
   container-type: inline-size;

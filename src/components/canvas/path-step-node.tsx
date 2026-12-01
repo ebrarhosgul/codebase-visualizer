@@ -18,7 +18,6 @@ export interface PathStepNodeData {
   readonly entityKind: "file" | "symbol" | "directory" | "external" | "unknown";
   readonly isGap: boolean;
   readonly fullLabel: string;
-  readonly vertical: boolean;
   readonly [key: string]: unknown;
 }
 
@@ -76,7 +75,7 @@ export const PathStepNode = React.memo(function PathStepNode({
     >
       <Handle
         type="target"
-        position={stepData.vertical ? Position.Top : Position.Left}
+        position={Position.Top}
         className="!opacity-0 !pointer-events-none"
       />
 
@@ -116,7 +115,7 @@ export const PathStepNode = React.memo(function PathStepNode({
 
       <Handle
         type="source"
-        position={stepData.vertical ? Position.Bottom : Position.Right}
+        position={Position.Bottom}
         className="!opacity-0 !pointer-events-none"
       />
     </div>

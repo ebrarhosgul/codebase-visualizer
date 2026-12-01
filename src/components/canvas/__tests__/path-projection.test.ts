@@ -63,12 +63,12 @@ describe("ordered path projection", () => {
     expect(result.edges).toHaveLength(0);
     expect(result.missingCount).toBe(3);
   });
-  it("places narrow paths vertically with matching handle positions", () => {
-    const result = projectPathStrip(graph, trace, nodes, edges, true, "", true);
+  it("places paths vertically with 48-unit gaps and top/bottom handle positions", () => {
+    const result = projectPathStrip(graph, trace, nodes, edges, true);
     expect(result.nodes.map((node) => node.position)).toEqual([
       { x: 24, y: 24 },
-      { x: 24, y: 168 },
-      { x: 24, y: 312 },
+      { x: 24, y: 152 },
+      { x: 24, y: 280 },
     ]);
     expect(result.nodes[0]?.sourcePosition).toBe("bottom");
     expect(result.nodes[1]?.targetPosition).toBe("top");
@@ -82,8 +82,8 @@ describe("ordered path projection", () => {
     ]);
     expect(result.nodes.map((node) => node.position)).toEqual([
       { x: 24, y: 24 },
-      { x: 312, y: 24 },
-      { x: 600, y: 24 },
+      { x: 24, y: 152 },
+      { x: 24, y: 280 },
     ]);
     expect(result.edges[0]?.ariaLabel).toContain("file import");
     const added = projectPathReveal(
@@ -166,20 +166,6 @@ describe("ordered path projection", () => {
         data: { entityType: "file", entity: graph.files.b, label: "b.ts" },
       },
     ] as unknown as CodebaseReactFlowNode[];
-    const horizontal = projectPathStrip(
-      graph,
-      trace,
-      bothNodes,
-      [],
-      false,
-      "",
-      false,
-      "#5830b6",
-    );
-    const gapNodes = horizontal.nodes.filter((n) => n.type === "pathGap");
-    expect(gapNodes).toHaveLength(2);
-    expect(gapNodes[0]?.data.label).toBe("Link hidden");
-
     const vertical = projectPathStrip(
       graph,
       trace,
@@ -187,10 +173,13 @@ describe("ordered path projection", () => {
       [],
       false,
       "",
-      true,
+      "#5830b6",
     );
+    const gapNodes = vertical.nodes.filter((n) => n.type === "pathGap");
+    expect(gapNodes).toHaveLength(2);
+    expect(gapNodes[0]?.data.label).toBe("Link hidden");
     const verticalGap = vertical.nodes.find((n) => n.id === "path-gap:0");
-    expect(verticalGap?.position).toEqual({ x: 120, y: 114 });
+    expect(verticalGap?.position).toEqual({ x: 120, y: 116 });
   });
 
   it("applies custom markerColor and handles zero-hop traces cleanly", () => {
@@ -214,7 +203,6 @@ describe("ordered path projection", () => {
       edges,
       true,
       "",
-      false,
       "#d1beff",
     );
     expect(colored.edges[0]?.markerEnd).toMatchObject({ color: "#d1beff" });

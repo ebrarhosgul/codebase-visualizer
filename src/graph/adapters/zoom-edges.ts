@@ -4,16 +4,33 @@ import type {
   CodebaseReactFlowNode,
 } from "./react-flow-adapter";
 
-/** Groups parallel folder connections, retaining file endpoints for locally expanded bundles. */
+/**
+ * Collapses base map cross group edges into at most one directional folderBundle
+ * arrow per ordered pair of displayed groups across all base relationship kinds,
+ * and hides internal same folder links on the un focused base map.
+ */
 export function bundleOverviewEdges(
   nodes: readonly CodebaseReactFlowNode[],
   edges: readonly CodebaseReactFlowEdge[],
   expandedMemberIds: ReadonlySet<string> = new Set(),
 ): readonly CodebaseReactFlowEdge[] {
   const owners = new Map(nodes.map((node) => [node.id, node]));
+  const fileToFolder = new Map<string, CodebaseReactFlowNode>();
   for (const node of nodes) {
     if (node.type === "folderGroup" && node.data.entityType === "directory") {
-      for (const id of node.data.entity.childFileIds) owners.set(id, node);
+      for (const id of node.data.entity.childFileIds) {
+        owners.set(id, node);
+        fileToFolder.set(id, node);
+      }
+    }
+  }
+  for (const node of nodes) {
+    if (node.data.entityType === "symbol") {
+      const folder = fileToFolder.get(node.data.entity.fileId);
+      if (folder) owners.set(node.id, folder);
+    } else if (node.parentId) {
+      const parent = owners.get(node.parentId);
+      if (parent) owners.set(node.id, parent);
     }
   }
   const visible: CodebaseReactFlowEdge[] = [];
@@ -22,26 +39,24 @@ export function bundleOverviewEdges(
     const source = owners.get(edge.source);
     const target = owners.get(edge.target);
     if (!source || !target || source.id === target.id) {
-      visible.push(edge);
       continue;
     }
-    const key = JSON.stringify([source.id, target.id, edge.data?.kind]);
+    const key = JSON.stringify([source.id, target.id]);
     const group = bundles.get(key);
     if (group) group.push(edge);
     else bundles.set(key, [edge]);
   }
-  for (const [key, links] of bundles) {
+  const sortedEntries = [...bundles.entries()].sort(([a], [b]) =>
+    a.localeCompare(b),
+  );
+  for (const [key, links] of sortedEntries) {
     const first = links[0]!;
     const members = [
       ...new Set(
         links.flatMap((edge) => edge.data?.memberEdgeIds ?? [edge.id]),
       ),
     ].sort();
-    if (
-      !first.data ||
-      members.length < 2 ||
-      members.some((id) => expandedMemberIds.has(id))
-    ) {
+    if (!first.data || members.some((id) => expandedMemberIds.has(id))) {
       visible.push(...links);
       continue;
     }
@@ -50,9 +65,13 @@ export function bundleOverviewEdges(
     const dx = target.position.x - source.position.x;
     const dy = target.position.y - source.position.y;
     const vertical = Math.abs(dy) > Math.abs(dx);
-    const reverse = dx < 0 ? "overview-reverse" : undefined;
+    const reverse =
+      dx < 0 || (dx === 0 && dy < 0) ? "overview-reverse" : undefined;
     const folder = (node: CodebaseReactFlowNode) =>
       node.type === "folderGroup" || node.type === "collapsedFolder";
+    const sourceLabel = source.data.label || source.id;
+    const targetLabel = target.data.label || target.id;
+    const countLabel = `${members.length} ${members.length === 1 ? "link" : "links"}`;
     visible.push({
       ...first,
       id: `overview:${key}`,
@@ -64,21 +83,24 @@ export function bundleOverviewEdges(
             ? "overview-bottom"
             : "overview-top"
           : reverse
-        : undefined,
+        : reverse,
       targetHandle: folder(target)
         ? vertical
           ? dy > 0
             ? "overview-top"
             : "overview-bottom"
           : reverse
-        : undefined,
+        : reverse,
       type: "folderBundle",
+      label: members.length > 1 ? countLabel : undefined,
+      ariaLabel: `${sourceLabel} to ${targetLabel}, ${countLabel}`,
       interactionWidth: 16,
       data: {
         ...first.data,
-        isBundled: true,
+        isBundled: members.length > 1,
         memberEdgeIds: members,
         weight: links.reduce((sum, edge) => sum + (edge.data?.weight ?? 1), 0),
+        isExternal: links.some((edge) => Boolean(edge.data?.isExternal)),
       },
     });
   }

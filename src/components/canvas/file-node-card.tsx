@@ -101,8 +101,11 @@ export const FileNodeCard = React.memo(function FileNodeCard({
     >
       <Handle
         type="target"
-        position={Position.Left}
-        className="w-2 h-2 !bg-text-secondary border border-surface-card rounded-full -left-[4px]"
+        position={hasDependencyHandles ? Position.Top : Position.Left}
+        className={cn(
+          "w-2 h-2 !bg-text-secondary border border-surface-card rounded-full",
+          hasDependencyHandles ? "-top-[4px]" : "-left-[4px]",
+        )}
       />
 
       <div
@@ -120,11 +123,12 @@ export const FileNodeCard = React.memo(function FileNodeCard({
               className="text-xs font-medium text-text-primary truncate"
               title={label}
             >
-              {entityType === "file" && data.onOpenFile ? (
+              {(entityType === "file" || entityType === "external") &&
+              data.onOpenFile ? (
                 <button
                   type="button"
                   className="nodrag block max-w-full cursor-pointer truncate rounded-sm text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border-focus"
-                  aria-label={`Inspect dependencies for ${data.entity.path}`}
+                  aria-label={`Inspect dependencies for ${entityType === "file" ? data.entity.path : label}`}
                   onClick={(event) => {
                     event.stopPropagation();
                     data.onOpenFile?.();
@@ -204,22 +208,41 @@ export const FileNodeCard = React.memo(function FileNodeCard({
 
       <Handle
         type="source"
-        position={Position.Right}
-        className="w-2 h-2 !bg-text-secondary border border-surface-card rounded-full -right-[4px]"
+        position={hasDependencyHandles ? Position.Bottom : Position.Right}
+        className={cn(
+          "w-2 h-2 !bg-text-secondary border border-surface-card rounded-full",
+          hasDependencyHandles ? "-bottom-[4px]" : "-right-[4px]",
+        )}
       />
-      {hasDependencyHandles && (
+      {!hasDependencyHandles && (
         <>
           <Handle
-            id="dependency-reverse"
+            id="overview-reverse"
             type="source"
             position={Position.Left}
             className="!opacity-0 !pointer-events-none !top-[65%]"
           />
           <Handle
-            id="dependency-reverse"
+            id="overview-reverse"
             type="target"
             position={Position.Right}
             className="!opacity-0 !pointer-events-none !top-[65%]"
+          />
+        </>
+      )}
+      {hasDependencyHandles && (
+        <>
+          <Handle
+            id="dependency-reverse"
+            type="source"
+            position={Position.Top}
+            className="!opacity-0 !pointer-events-none !left-[65%]"
+          />
+          <Handle
+            id="dependency-reverse"
+            type="target"
+            position={Position.Bottom}
+            className="!opacity-0 !pointer-events-none !left-[65%]"
           />
         </>
       )}

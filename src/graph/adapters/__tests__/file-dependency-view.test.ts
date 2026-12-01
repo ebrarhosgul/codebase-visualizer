@@ -223,4 +223,43 @@ describe("file-dependency-view", () => {
     expect(reverseEdge?.sourceHandle).toBe("dependency-reverse");
     expect(reverseEdge?.targetHandle).toBe("dependency-reverse");
   });
+
+  it("arranges parents above (y < 0), focused card at (0, 0), and children below (y > 0) with vertical handles", () => {
+    const graph = makeGraph();
+    const index = indexFileDependencies(graph);
+    const result = projectFileDependencies(graph, index, {
+      fileId: "file:src/root.ts",
+      scope: "direct",
+      hideExternal: false,
+      hideSupport: false,
+    });
+
+    const byId = new Map(result.nodes.map((node) => [node.id, node]));
+    const focused = byId.get("file:src/root.ts");
+    const parent = byId.get("file:src/cycle.ts");
+    const child = byId.get("file:src/types.ts");
+    const externalChild = byId.get("ext:react");
+
+    expect(focused?.position).toEqual({ x: 0, y: 0 });
+    expect(focused?.sourcePosition).toBe("bottom");
+    expect(focused?.targetPosition).toBe("top");
+    expect(parent?.position.y).toBe(-152);
+    expect(child?.position.y).toBe(152);
+    expect(externalChild?.position.y).toBe(152);
+  });
+
+  it("supports focusing an external module node with its incoming dependents above", () => {
+    const graph = makeGraph();
+    const index = indexFileDependencies(graph);
+    const result = projectFileDependencies(graph, index, {
+      fileId: "ext:react",
+      scope: "direct",
+      hideExternal: false,
+      hideSupport: false,
+    });
+
+    const byId = new Map(result.nodes.map((node) => [node.id, node]));
+    expect(byId.get("ext:react")?.position).toEqual({ x: 0, y: 0 });
+    expect(byId.get("file:src/root.ts")?.position.y).toBe(-152);
+  });
 });
