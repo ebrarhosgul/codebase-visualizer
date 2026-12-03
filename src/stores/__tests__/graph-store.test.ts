@@ -1553,4 +1553,141 @@ describe("useGraphStore", () => {
       expect(state.activeStepIndex).toBe(1);
     });
   });
+
+  it("reveals hidden external modules and preserves selectedFileId when navigateToTarget targets an external package", () => {
+    const graph = {
+      schemaVersion: 1,
+      repository: {
+        id: "repo:test/ext",
+        owner: "test",
+        name: "ext",
+        fullName: "test/ext",
+        defaultBranch: "main",
+        commitSha: "sha-ext",
+        analyzedAt: new Date().toISOString(),
+        totalFiles: 1,
+        totalSymbols: 0,
+        languages: { typescript: 1 },
+        schemaVersion: 1,
+      },
+      directories: {},
+      files: {
+        "file:src/app.ts": {
+          id: "file:src/app.ts",
+          path: "src/app.ts",
+          name: "app.ts",
+          extension: ".ts",
+          language: "typescript",
+          sizeBytes: 100,
+          lineCount: 10,
+          directoryId: "dir:src",
+          symbolIds: [],
+          importIds: [],
+          exportIds: [],
+        },
+      },
+      symbols: {},
+      externalModules: {
+        "ext:react": {
+          id: "ext:react",
+          name: "react",
+          packageName: "react",
+        },
+      },
+      edges: {},
+    } as unknown as CodebaseGraph;
+
+    useGraphStore.getState().setGraph(graph);
+    useGraphStore.setState({
+      hideExternal: true,
+      searchQuery: "app",
+      selectedFileId: "file:src/app.ts",
+      selectedNodeId: "file:src/app.ts",
+    });
+
+    useGraphStore.getState().navigateToTarget({
+      fileId: "ext:react",
+      line: 1,
+      source: "search",
+      timestamp: Date.now(),
+    });
+
+    const state = useGraphStore.getState();
+    expect(state.hideExternal).toBe(false);
+    expect(state.searchQuery).toBe("");
+    expect(state.selectedNodeId).toBe("ext:react");
+    expect(state.selectedFileId).toBe("file:src/app.ts");
+  });
+
+  it("preserves searchQuery when navigateToTarget matches the active search or comes from editor", () => {
+    const graph = {
+      schemaVersion: 1,
+      repository: {
+        id: "repo:test/search-preserve",
+        owner: "test",
+        name: "search-preserve",
+        fullName: "test/search-preserve",
+        defaultBranch: "main",
+        commitSha: "sha-sp",
+        analyzedAt: new Date().toISOString(),
+        totalFiles: 2,
+        totalSymbols: 0,
+        languages: { typescript: 2 },
+        schemaVersion: 1,
+      },
+      directories: {},
+      files: {
+        "file:src/card.tsx": {
+          id: "file:src/card.tsx",
+          path: "src/card.tsx",
+          name: "card.tsx",
+          extension: ".tsx",
+          language: "typescript",
+          sizeBytes: 100,
+          lineCount: 10,
+          directoryId: "dir:src",
+          symbolIds: [],
+          importIds: [],
+          exportIds: [],
+        },
+        "file:src/other.ts": {
+          id: "file:src/other.ts",
+          path: "src/other.ts",
+          name: "other.ts",
+          extension: ".ts",
+          language: "typescript",
+          sizeBytes: 100,
+          lineCount: 10,
+          directoryId: "dir:src",
+          symbolIds: [],
+          importIds: [],
+          exportIds: [],
+        },
+      },
+      symbols: {},
+      externalModules: {},
+      edges: {},
+    } as unknown as CodebaseGraph;
+
+    useGraphStore.getState().setGraph(graph);
+    useGraphStore.setState({ searchQuery: "card" });
+
+    // Programmatic navigation to a matching file keeps searchQuery
+    useGraphStore.getState().navigateToTarget({
+      fileId: "file:src/card.tsx",
+      source: "search",
+      timestamp: Date.now(),
+    });
+    expect(useGraphStore.getState().searchQuery).toBe("card");
+
+    // Editor navigation to a non-matching file also keeps searchQuery
+    useGraphStore.setState({ lockedUntil: 0 });
+    useGraphStore.getState().navigateToTarget({
+      fileId: "file:src/other.ts",
+      line: 2,
+      source: "editor",
+      timestamp: Date.now(),
+    });
+    expect(useGraphStore.getState().searchQuery).toBe("card");
+  });
 });

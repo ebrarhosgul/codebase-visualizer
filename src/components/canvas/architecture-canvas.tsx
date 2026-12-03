@@ -1858,9 +1858,11 @@ function ArchitectureCanvasInner({
         return;
       }
       if (activeTarget.source === "tree") return;
+      const targetGraph = useGraphStore.getState().graph;
       if (
         activeTarget.source === "search" &&
-        useGraphStore.getState().graph?.files[activeTarget.fileId]
+        (targetGraph?.files[activeTarget.fileId] ||
+          targetGraph?.externalModules[activeTarget.fileId])
       ) {
         lastHandledTargetTimestampRef.current = activeTarget.timestamp;
         openNodeIsolation(activeTarget.fileId, true);

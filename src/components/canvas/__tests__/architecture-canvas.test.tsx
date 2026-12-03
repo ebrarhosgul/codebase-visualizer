@@ -3291,4 +3291,103 @@ describe("ArchitectureCanvas", () => {
     expect(useGraphStore.getState().selectedNodeId).toBe("ext:react");
     expect(useGraphStore.getState().selectedFileId).toBe("file:src/app.ts");
   });
+
+  it("reveals and focuses a hidden external module in isolated view when navigated from Inspector", () => {
+    const mockGraph = {
+      schemaVersion: 1,
+      repository: {
+        id: "repo:test/ext-hidden",
+        owner: "test",
+        name: "ext-hidden",
+        fullName: "test/ext-hidden",
+        defaultBranch: "main",
+        commitSha: "sha-ext-hidden",
+        analyzedAt: new Date().toISOString(),
+        totalFiles: 1,
+        totalSymbols: 0,
+        languages: { typescript: 1 },
+        schemaVersion: 1,
+      },
+      directories: {
+        "dir:src": {
+          id: "dir:src",
+          path: "src",
+          name: "src",
+          parentDirId: null,
+          childDirIds: [],
+          childFileIds: ["file:src/app.ts"],
+        },
+      },
+      files: {
+        "file:src/app.ts": {
+          id: "file:src/app.ts",
+          path: "src/app.ts",
+          name: "app.ts",
+          extension: ".ts",
+          language: "typescript",
+          sizeBytes: 100,
+          lineCount: 10,
+          directoryId: "dir:src",
+          symbolIds: [],
+          importIds: ["ext:react"],
+          exportIds: [],
+        },
+      },
+      symbols: {},
+      externalModules: {
+        "ext:react": {
+          id: "ext:react",
+          name: "react",
+          packageName: "react",
+        },
+      },
+      edges: {
+        "edge:app-react": {
+          id: "edge:app-react",
+          kind: "file_import",
+          sourceId: "file:src/app.ts",
+          targetId: "ext:react",
+          metadata: { rawSpecifier: "react" },
+        },
+      },
+    } as unknown as CodebaseGraph;
+
+    useGraphStore.getState().setGraph(mockGraph);
+    useGraphStore.setState({ hideExternal: true });
+    render(<ArchitectureCanvas />);
+
+    // Enter node isolation on src/app.ts
+    act(() => {
+      capturedReactFlowProps?.onNodeClick?.({} as React.MouseEvent, {
+        id: "file:src/app.ts",
+        type: "file",
+        position: { x: 0, y: 0 },
+        data: {},
+      });
+    });
+
+    // Navigate to hidden external package via Inspector (source: "search")
+    act(() => {
+      useGraphStore.getState().navigateToTarget({
+        fileId: "ext:react",
+        line: 1,
+        source: "search",
+        timestamp: Date.now(),
+      });
+    });
+
+    expect(useGraphStore.getState().hideExternal).toBe(false);
+    expect(useGraphStore.getState().selectedNodeId).toBe("ext:react");
+    expect(useGraphStore.getState().selectedFileId).toBe("file:src/app.ts");
+
+    const isolatedNodes = capturedReactFlowProps?.nodes ?? [];
+    const extNode = isolatedNodes.find((n) => n.id === "ext:react");
+    const parentNode = isolatedNodes.find((n) => n.id === "file:src/app.ts");
+
+    expect(extNode?.position).toEqual({ x: 0, y: 0 });
+    expect(parentNode?.position.y).toBeLessThan(0);
+    expect(
+      screen.getByRole("button", { name: "Overview" }),
+    ).toBeInTheDocument();
+  });
 });

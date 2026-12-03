@@ -42,7 +42,6 @@ export function NodeInspector({
   const hideExternal = useGraphStore((state) => state.hideExternal);
 
   const navigateToTarget = useGraphStore((state) => state.navigateToTarget);
-  const selectNode = useGraphStore((state) => state.selectNode);
   const revealNode = useGraphStore((state) => state.revealNode);
   const resetAllFilters = useGraphStore((state) => state.resetAllFilters);
   const setActiveRightTab = useWorkspaceStore(
@@ -300,7 +299,7 @@ export function NodeInspector({
               <button
                 key={f.id}
                 type="button"
-                onClick={() => selectNode(f.id)}
+                onClick={() => revealNode(f.id)}
                 className="w-full flex items-center justify-between px-2 py-2 rounded-md hover:bg-surface-hover text-left font-mono text-xs transition-colors cursor-pointer group"
                 data-testid={`constituent-file-${f.id}`}
               >

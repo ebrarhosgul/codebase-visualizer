@@ -820,6 +820,11 @@ export const useGraphStore = create<GraphStore>((set, get) => ({
       }
     }
 
+    const isExternalTarget =
+      Boolean(graph?.externalModules[target.fileId]) ||
+      target.fileId.startsWith("ext:");
+    const externalModule = graph?.externalModules[target.fileId];
+
     const isProgrammatic = target.source !== "editor";
     const newLock = isProgrammatic ? now + 300 : state.lockedUntil;
     const newProgrammaticTarget =
@@ -827,15 +832,45 @@ export const useGraphStore = create<GraphStore>((set, get) => ({
         ? { fileId: target.fileId, line: target.line }
         : null;
 
+    let nextSearchQuery = state.searchQuery;
+    if (isProgrammatic && state.searchQuery.trim().length > 0) {
+      const searchTokens = state.searchQuery
+        .trim()
+        .toLowerCase()
+        .split(/\s+/)
+        .filter(Boolean);
+      const targetSymbol = target.symbolId
+        ? graph?.symbols[target.symbolId]
+        : undefined;
+      const haystack = [
+        file?.name,
+        file?.path,
+        externalModule?.name,
+        targetSymbol?.name,
+        target.fileId,
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      const matchesSearch = searchTokens.every((token) =>
+        haystack.includes(token),
+      );
+      if (!matchesSearch) {
+        nextSearchQuery = "";
+      }
+    }
+
     set({
       activeTarget: target,
-      selectedFileId: target.fileId,
+      selectedFileId: isExternalTarget ? state.selectedFileId : target.fileId,
       selectedNodeId: target.symbolId ?? target.fileId,
       lockedUntil: newLock,
       lastProgrammaticTarget: newProgrammaticTarget,
       collapsedFolderIds: nextCollapsedFolders,
       selectedLayers: nextSelectedLayers,
+      hideExternal: isExternalTarget ? false : state.hideExternal,
       hideSupport: file && isSupportFile(file.path) ? false : state.hideSupport,
+      searchQuery: nextSearchQuery,
     });
   },
 
