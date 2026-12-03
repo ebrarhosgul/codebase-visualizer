@@ -13,6 +13,7 @@ import {
   type LayoutWorkerResponse,
 } from "@/lib/workers/worker-types";
 
+import { executeLayoutComputation } from "@/graph/layout/layout-computation";
 import { layoutWorkerClient } from "@/graph/layout/layout-worker-client";
 
 function createMockGraph(): CodebaseGraph {
@@ -130,9 +131,20 @@ describe("useAsyncGraphLayout", () => {
       { initialProps: { f: filters } },
     );
 
-    // Initial render computes fallback sync
-    expect(result.current.nodes.length).toBeGreaterThan(0);
+    expect(result.current.nodes).toHaveLength(0);
+    await act(async () => {
+      vi.advanceTimersByTime(LAYOUT_DEBOUNCE_MS);
+    });
+    await act(async () => {
+      workerOnMessage?.({
+        data: createWorkerSuccessResponse(
+          (postedMessage as unknown as LayoutWorkerRequest).id,
+          executeLayoutComputation(mockGraph, filters),
+        ),
+      } as MessageEvent<LayoutWorkerResponse>);
+    });
     const initialNodeId = result.current.nodes[0]?.id;
+    expect(initialNodeId).toBeDefined();
 
     // Trigger filter update
     filters = { ...filters, searchQuery: "new-token" };
@@ -209,6 +221,17 @@ describe("useAsyncGraphLayout", () => {
       { initialProps: { f: filters } },
     );
 
+    await act(async () => {
+      vi.advanceTimersByTime(LAYOUT_DEBOUNCE_MS);
+    });
+    await act(async () => {
+      workerOnMessage?.({
+        data: createWorkerSuccessResponse(
+          (postedMessage as unknown as LayoutWorkerRequest).id,
+          executeLayoutComputation(mockGraph, filters),
+        ),
+      } as MessageEvent<LayoutWorkerResponse>);
+    });
     const initialNodes = result.current.nodes;
     expect(initialNodes.length).toBeGreaterThan(0);
 
@@ -294,6 +317,89 @@ describe("useAsyncGraphLayout", () => {
       .calls[0]?.[0] as LayoutWorkerRequest;
     expect(lastRequest.payload.filters.searchQuery).toBe("abc");
 
+    vi.useRealTimers();
+  });
+
+  it("discards the previous repository layout and retries a failed first request", async () => {
+    vi.useFakeTimers();
+    let posted: LayoutWorkerRequest | null = null;
+    let onMessage:
+      ((event: MessageEvent<LayoutWorkerResponse>) => void) | null = null;
+    class MockWorker {
+      public set onmessage(
+        fn: (event: MessageEvent<LayoutWorkerResponse>) => void,
+      ) {
+        onMessage = fn;
+      }
+      public postMessage(message: LayoutWorkerRequest): void {
+        posted = message;
+      }
+      public terminate(): void {}
+    }
+    (globalThis as unknown as Record<string, unknown>).Worker = MockWorker;
+    const graph = createMockGraph();
+    const filters = {
+      selectedLayers: [],
+      collapsedFolderIds: [],
+      searchQuery: "",
+      hideExternal: false,
+    };
+    const { result, rerender } = renderHook(
+      ({ current }) => useAsyncGraphLayout(current, filters),
+      { initialProps: { current: graph } },
+    );
+    await act(async () => {
+      vi.advanceTimersByTime(LAYOUT_DEBOUNCE_MS);
+    });
+    await act(async () => {
+      onMessage?.({
+        data: createWorkerSuccessResponse(
+          (posted as unknown as LayoutWorkerRequest).id,
+          executeLayoutComputation(graph, filters),
+        ),
+      } as MessageEvent<LayoutWorkerResponse>);
+    });
+    expect(result.current.nodes.length).toBeGreaterThan(0);
+    const next = {
+      ...graph,
+      repository: {
+        ...graph.repository,
+        id: "repo:other/repo",
+        commitSha: "next",
+      },
+    };
+    rerender({ current: next });
+    expect(result.current.nodes).toHaveLength(0);
+    await act(async () => {
+      vi.advanceTimersByTime(LAYOUT_DEBOUNCE_MS);
+    });
+    await act(async () => {
+      onMessage?.({
+        data: createWorkerErrorResponse(
+          (posted as unknown as LayoutWorkerRequest).id,
+          "TIMEOUT",
+          "Timed out",
+        ),
+      } as MessageEvent<LayoutWorkerResponse>);
+    });
+    expect(result.current.error?.code).toBe("TIMEOUT");
+    act(() => result.current.retry());
+    await act(async () => {
+      vi.advanceTimersByTime(LAYOUT_DEBOUNCE_MS);
+    });
+    expect(
+      (posted as unknown as LayoutWorkerRequest).payload.graph.repository.id,
+    ).toBe("repo:other/repo");
+    await act(async () => {
+      onMessage?.({
+        data: createWorkerSuccessResponse(
+          (posted as unknown as LayoutWorkerRequest).id,
+          executeLayoutComputation(next, filters),
+        ),
+      } as MessageEvent<LayoutWorkerResponse>);
+    });
+    expect(result.current.error).toBeNull();
+    expect(result.current.nodes.length).toBeGreaterThan(0);
     vi.useRealTimers();
   });
 

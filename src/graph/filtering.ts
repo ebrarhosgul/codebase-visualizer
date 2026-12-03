@@ -136,13 +136,36 @@ export function matchesSearchTokens(
     }
   }
 
-  // Every token must match somewhere in path, name, or symbols
-  return tokens.every((token) => {
-    if (normalizedName.includes(token) || normalizedPath.includes(token)) {
-      return true;
-    }
-    return symbolNames.some((symName) => symName.includes(token));
-  });
+  // A file path or one owned symbol must account for every token.
+  return (
+    tokens.every(
+      (token) =>
+        normalizedName.includes(token) || normalizedPath.includes(token),
+    ) ||
+    symbolNames.some((name) =>
+      tokens.every(
+        (token) => normalizedPath.includes(token) || name.includes(token),
+      ),
+    )
+  );
+}
+
+/** Identifies test, mock, declaration, and configuration files in a repository path. */
+export function isSupportFile(path: string): boolean {
+  const parts = path.toLowerCase().replace(/\\/g, "/").split("/");
+  const name = parts.at(-1) ?? "";
+  return (
+    parts
+      .slice(0, -1)
+      .some((part) =>
+        /^(?:__tests__|__mocks__|tests?|mocks?|types|@types|configs?|configuration)$/.test(
+          part,
+        ),
+      ) ||
+    /(?:^|[.-])(?:test|spec|mock|mocks|types|config)\.[^.]+$/.test(name) ||
+    /\.d\.[cm]?ts$/.test(name) ||
+    /^(?:tsconfig|jsconfig)(?:\.|$)/.test(name)
+  );
 }
 
 /**
@@ -177,6 +200,7 @@ export function filterAndAggregateGraph(
   // 1. Filter files based on layer and search
   const candidateFiles: FileNode[] = [];
   for (const file of Object.values(graph.files)) {
+    if (filters.hideSupport && isSupportFile(file.path)) continue;
     if (layerFilterActive) {
       const layer = classifyLayerForPath(file.path);
       if (!allowedLayers.has(layer)) {

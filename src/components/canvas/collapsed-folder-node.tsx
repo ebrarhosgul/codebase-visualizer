@@ -1,5 +1,6 @@
 "use client";
 
+import { layerAccent } from "./layer-accent";
 import React from "react";
 import { Handle, Position, type NodeProps } from "@xyflow/react";
 import {
@@ -8,6 +9,7 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
 } from "lucide-react";
+import { VerticalFolderHandles } from "./folder-group-node";
 import { Badge } from "@/components/ui/badge";
 import { useGraphStore } from "@/stores/graph-store";
 import { getLayerDefinition } from "@/graph/layers";
@@ -62,6 +64,7 @@ export const CollapsedFolderNode = React.memo(function CollapsedFolderNode({
 
   return (
     <div
+      style={layerAccent(dominantLayerId)}
       onClick={handleClick}
       onDoubleClick={handleExpand}
       className={cn(
@@ -146,6 +149,19 @@ export const CollapsedFolderNode = React.memo(function CollapsedFolderNode({
         type="source"
         position={Position.Right}
         className="w-2 h-2 !bg-text-secondary border border-surface-card rounded-full -right-[4px] !opacity-0 group-hover:!opacity-100 transition-opacity"
+      />
+      <VerticalFolderHandles />
+      <Handle
+        id="overview-reverse"
+        type="source"
+        position={Position.Left}
+        className="!top-[65%] !opacity-0 !pointer-events-none"
+      />
+      <Handle
+        id="overview-reverse"
+        type="target"
+        position={Position.Right}
+        className="!top-[65%] !opacity-0 !pointer-events-none"
       />
     </div>
   );

@@ -27,7 +27,7 @@ export default function Home(): React.JSX.Element {
   const graph = useGraphStore((state) => state.graph);
   const repository = graph?.repository ?? null;
   const selectedFileId = useGraphStore((state) => state.selectedFileId);
-  const revealNode = useGraphStore((state) => state.revealNode);
+  const selectNode = useGraphStore((state) => state.selectNode);
   const setHoveredNodeId = useGraphStore((state) => state.setHoveredNodeId);
 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -42,14 +42,25 @@ export default function Home(): React.JSX.Element {
 
   const handleSelectFile = useCallback(
     (fileId: string) => {
-      revealNode(fileId, "tree");
+      const state = useGraphStore.getState();
+      if (state.isPathIsolated) {
+        state.navigateToTarget({
+          fileId,
+          source: "tree",
+          timestamp: Date.now(),
+        });
+      } else {
+        selectNode(fileId, "tree");
+      }
       setActiveRightTab("code");
-      useWorkspaceStore.getState().setRightPanelCollapsed(false);
-      if (useWorkspaceStore.getState().isSmallScreen) {
-        useWorkspaceStore.getState().setRightDrawerOpen(true);
+      const workspace = useWorkspaceStore.getState();
+      workspace.setRightPanelCollapsed(false);
+      if (workspace.isSmallScreen) {
+        workspace.setLeftDrawerOpen(false);
+        workspace.setRightDrawerOpen(true);
       }
     },
-    [revealNode, setActiveRightTab],
+    [selectNode, setActiveRightTab],
   );
 
   const leftContent = (

@@ -162,7 +162,7 @@ describe("LayerFilterBar Component", () => {
     expect(extBtn).toHaveAttribute("aria-pressed", "false");
 
     fireEvent.click(extBtn);
-    expect(useGraphStore.getState().hideExternal).toBe(true);
+    expect(useGraphStore.getState().hideExternal).toBe(false);
     expect(extBtn).toHaveAttribute("aria-pressed", "true");
   });
 
@@ -180,6 +180,22 @@ describe("LayerFilterBar Component", () => {
     expect(
       screen.getByLabelText("Filter canvas by file or symbol name"),
     ).toBeInTheDocument();
+  });
+
+  it("toggles hideSupport state and omits visibility toggles in compact mode", () => {
+    const { rerender } = render(<LayerFilterBar />);
+    const supportBtn = screen.getByTestId("toggle-hide-support");
+    expect(supportBtn).toHaveAttribute("aria-pressed", "false");
+
+    fireEvent.click(supportBtn);
+    expect(useGraphStore.getState().hideSupport).toBe(false);
+    expect(supportBtn).toHaveAttribute("aria-pressed", "true");
+
+    rerender(<LayerFilterBar compact />);
+    expect(screen.queryByTestId("toggle-hide-support")).not.toBeInTheDocument();
+    expect(
+      screen.queryByTestId("toggle-hide-external"),
+    ).not.toBeInTheDocument();
   });
 
   it("returns null when graph is empty or null (AC-2)", () => {

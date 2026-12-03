@@ -50,6 +50,7 @@ export type ReactFlowEntityNodeData = (
       readonly externalExportCount: number;
     }
 ) &
+  Readonly<{ onOpenFile?: () => void }> &
   Record<string, unknown>;
 
 /**
@@ -61,6 +62,7 @@ export type ReactFlowEdgeData = {
   readonly isExternal: boolean;
   readonly metadata?: GraphEdge["metadata"];
   readonly isBundled?: boolean;
+  readonly memberEdgeIds?: readonly string[];
   readonly [key: string]: unknown;
 };
 
@@ -136,14 +138,23 @@ export function toReactFlowElements(
 
     // Visible symbols under visible files (with initial hidden: true for progressive disclosure)
     const visibleFileIds = new Set(filtered.visibleFiles.map((f) => f.id));
-    const searchFilter = options.filters.searchQuery?.trim().toLowerCase();
+    const searchTokens = options.filters.searchQuery
+      .trim()
+      .toLowerCase()
+      .split(/\s+/)
+      .filter(Boolean);
     for (const sym of Object.values(graph.symbols)) {
       if (!visibleFileIds.has(sym.fileId)) {
         continue;
       }
-      if (searchFilter && !sym.name.toLowerCase().includes(searchFilter)) {
+      const path = graph.files[sym.fileId]?.path.toLowerCase() ?? "";
+      if (
+        !searchTokens.every(
+          (token) =>
+            sym.name.toLowerCase().includes(token) || path.includes(token),
+        )
+      )
         continue;
-      }
       nodes.push({
         id: sym.id,
         type: "symbol",
@@ -163,72 +174,85 @@ export function toReactFlowElements(
     }
 
     const activeNodeIds = new Set(nodes.map((n) => n.id));
-    const edges: CodebaseReactFlowEdge[] = [];
-    const seenEdges = new Set<string>();
-
-    // Direct visible edges
-    for (const edge of filtered.visibleEdges) {
-      if (allowedEdgeKinds && !allowedEdgeKinds.has(edge.kind)) {
-        continue;
+    const groups = new Map<
+      string,
+      { source: string; target: string; kind: EdgeKind; members: GraphEdge[] }
+    >();
+    const tokens = options.filters.searchQuery
+      .trim()
+      .toLowerCase()
+      .split(/\s+/)
+      .filter(Boolean);
+    const representative = (id: string): string | undefined => {
+      const symbol = graph.symbols[id];
+      if (symbol) {
+        const file = graph.files[symbol.fileId];
+        if (
+          !file ||
+          !tokens.every(
+            (token) =>
+              symbol.name.toLowerCase().includes(token) ||
+              file.path.toLowerCase().includes(token),
+          )
+        )
+          return undefined;
       }
-
-      const sourceId =
-        filtered.nodeRepresentationMap[edge.sourceId] ?? edge.sourceId;
-      const targetId =
-        filtered.nodeRepresentationMap[edge.targetId] ?? edge.targetId;
-
-      if (!activeNodeIds.has(sourceId) || !activeNodeIds.has(targetId)) {
-        continue;
-      }
-
-      const visualEdgeKey = `${sourceId}->${targetId}:${edge.kind}`;
-      if (seenEdges.has(visualEdgeKey)) {
-        continue;
-      }
-      seenEdges.add(visualEdgeKey);
-
-      edges.push({
-        id: edge.id,
-        source: sourceId,
-        target: targetId,
-        type: edge.kind,
-        ...(edge.weight > 1 ? { label: `x${edge.weight}` } : {}),
-        data: {
-          kind: edge.kind,
-          weight: edge.weight,
-          isExternal: edge.isExternal,
-          ...(edge.metadata ? { metadata: edge.metadata } : {}),
-        },
-      });
-    }
-
-    // Bundled summary edges
-    for (const edge of filtered.bundledEdges) {
-      if (allowedEdgeKinds && !allowedEdgeKinds.has(edge.kind)) {
-        continue;
-      }
-
+      return filtered.nodeRepresentationMap[id];
+    };
+    for (const edge of Object.values(graph.edges)) {
+      if (allowedEdgeKinds && !allowedEdgeKinds.has(edge.kind)) continue;
+      const source = representative(edge.sourceId);
+      const target = representative(edge.targetId);
       if (
-        !activeNodeIds.has(edge.sourceId) ||
-        !activeNodeIds.has(edge.targetId)
-      ) {
+        !source ||
+        !target ||
+        !activeNodeIds.has(source) ||
+        !activeNodeIds.has(target)
+      )
         continue;
-      }
-
-      edges.push({
-        id: edge.id,
-        source: edge.sourceId,
-        target: edge.targetId,
-        type: edge.kind,
-        label: edge.weight > 1 ? `${edge.weight} links` : "1 link",
-        data: {
-          kind: edge.kind,
-          weight: edge.weight,
-          isExternal: edge.isExternal,
-          isBundled: true,
-        },
-      });
+      if (
+        source === target &&
+        source.startsWith("folder-group:") &&
+        edge.sourceId !== edge.targetId
+      )
+        continue;
+      const key = JSON.stringify([source, target, edge.kind]);
+      const group = groups.get(key);
+      if (group) group.members.push(edge);
+      else
+        groups.set(key, { source, target, kind: edge.kind, members: [edge] });
     }
+    const edges: CodebaseReactFlowEdge[] = [...groups.values()].map(
+      ({ source, target, kind, members }) => {
+        const sorted = [...members].sort((a, b) => a.id.localeCompare(b.id));
+        const first = sorted[0]!;
+        const bundled =
+          sorted.length > 1 ||
+          source.startsWith("folder-group:") ||
+          target.startsWith("folder-group:");
+        const isSelfLoop = source === target;
+        return {
+          id: bundled
+            ? `bundle:${JSON.stringify([source, target, kind])}`
+            : first.id,
+          source,
+          target,
+          type: kind,
+          ...(bundled || isSelfLoop
+            ? {
+                label: `${sorted.length} ${sorted.length === 1 ? "link" : "links"}`,
+              }
+            : {}),
+          data: {
+            kind,
+            weight: sorted.reduce((total, edge) => total + edge.weight, 0),
+            isExternal: sorted.some((edge) => edge.isExternal),
+            isBundled: bundled,
+            memberEdgeIds: sorted.map((edge) => edge.id),
+          },
+        };
+      },
+    );
 
     return {
       nodes: Object.freeze(nodes),

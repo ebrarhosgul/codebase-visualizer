@@ -1,5 +1,7 @@
 "use client";
 
+import { classifyLayerForPath } from "@/graph/layers";
+import { layerAccent } from "./layer-accent";
 import React from "react";
 import { Handle, Position, type NodeProps } from "@xyflow/react";
 import { Code, Boxes, Layers, Braces } from "lucide-react";
@@ -63,12 +65,15 @@ export const SymbolNodeCard = React.memo(function SymbolNodeCard({
   return (
     <div
       role="article"
+      style={layerAccent(
+        classifyLayerForPath(symbol.fileId.replace(/^file:/, "")),
+      )}
       aria-label={`Symbol node: ${symbol.name} (${kind})`}
       data-testid={`canvas-node-symbol-${id}`}
       data-node-id={id}
       data-selected={Boolean(selected)}
       className={cn(
-        "relative rounded-lg p-3 w-[240px] max-w-[240px] select-none",
+        "relative flex flex-col justify-between rounded-lg p-2.5 w-[240px] max-w-[240px] h-[80px] select-none",
         "bg-surface-card border",
         selected
           ? "border-accent-border outline-2 outline-accent-border outline-offset-2 z-20"
@@ -109,9 +114,9 @@ export const SymbolNodeCard = React.memo(function SymbolNodeCard({
       </div>
 
       {symbol.isExported && (
-        <div className="mt-2 pt-1 border-t border-border-default flex items-center justify-between text-xs text-text-secondary font-mono">
+        <div className="mt-1 pt-1 border-t border-border-default flex items-center justify-between text-xs text-text-secondary font-mono">
           <span>exported</span>
-          <span className="text-status-success text-[9px] uppercase font-mono">
+          <span className="text-status-success text-xs uppercase font-mono">
             {symbol.visibility}
           </span>
         </div>

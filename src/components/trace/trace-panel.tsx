@@ -939,7 +939,7 @@ export function TracePanel(): React.JSX.Element {
                         const isFocused = activeStepIndex === idx;
 
                         return (
-                          <React.Fragment key={nodeId}>
+                          <React.Fragment key={`${nodeId}:${idx}`}>
                             <button
                               type="button"
                               data-testid={`path-trace-step-${idx}`}

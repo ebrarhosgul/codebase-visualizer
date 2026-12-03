@@ -244,6 +244,40 @@ body {
   }
 }
 
+.react-flow__edge {
+  cursor: pointer;
+}
+
+.repository-map-edge:hover .react-flow__edge-path,
+.repository-map-edge:focus-visible .react-flow__edge-path {
+  stroke: var(--accent-border) !important;
+  stroke-opacity: 1 !important;
+}
+
+/* React Flow zooms an HTML ancestor outside the SVG. Compensate for that
+   transform so overview arrows and their pointer targets stay legible. */
+.repository-trace-edge .react-flow__edge-path {
+  stroke-width: calc(2.5px * var(--map-ink-scale, 1)) !important;
+}
+
+.repository-overview-edge .react-flow__edge-interaction,
+.repository-trace-edge .react-flow__edge-interaction {
+  stroke-width: calc(12px * var(--map-ink-scale, 1));
+}
+
+.react-flow__edge-textbg {
+  fill: var(--surface-panel);
+  stroke: var(--border-subtle);
+  stroke-width: 1px;
+}
+
+.react-flow__edge-text {
+  fill: var(--text-secondary);
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 11px;
+  font-weight: 500;
+}
+
 .welcome-field {
   background: var(--surface-canvas);
   container-type: inline-size;
