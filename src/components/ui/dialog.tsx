@@ -32,6 +32,8 @@ export function Dialog({
   className,
   "data-testid": dataTestId,
 }: DialogProps): React.JSX.Element {
+  const contentRef = React.useRef<HTMLDivElement>(null);
+
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       {trigger && (
@@ -40,6 +42,12 @@ export function Dialog({
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/70 animate-in fade-in-0" />
         <DialogPrimitive.Content
+          ref={contentRef}
+          tabIndex={-1}
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            contentRef.current?.focus();
+          }}
           data-testid={dataTestId}
           className={cn(
             "fixed left-1/2 top-1/2 z-50 -translate-x-1/2 -translate-y-1/2",

@@ -94,7 +94,7 @@ describe("executeLayoutComputation", () => {
 
     const firstEdge = result.edges[0];
     expect(firstEdge).toBeDefined();
-    expect(firstEdge?.type).toBe("smoothstep");
+    expect(firstEdge?.type).toBe("default");
     expect(firstEdge?.style?.stroke).toBe("var(--border-strong)");
     expect(firstEdge?.style?.strokeWidth).toBe(1.5);
     expect(firstEdge?.style?.strokeOpacity).toBe(0.6);

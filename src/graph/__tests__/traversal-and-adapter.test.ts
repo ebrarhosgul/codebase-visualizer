@@ -405,6 +405,12 @@ describe("Graph Operations and React Flow Adapter (AC-6, AC-8)", () => {
       const bundledEdge = elements.edges.find((e) => e.target === "ext:react");
       expect(bundledEdge).toBeDefined();
       expect(bundledEdge?.data?.isBundled).toBe(true);
+      const canonical = Object.values(graph.edges).filter(
+        (edge) => edge.targetId === "ext:react",
+      );
+      expect(bundledEdge?.data?.memberEdgeIds).toEqual(
+        canonical.map((edge) => edge.id),
+      );
     });
 
     it("projects symbol nodes with hidden true by default for progressive disclosure (AC-3)", () => {

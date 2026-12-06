@@ -34,6 +34,7 @@ self.onmessage = (event: MessageEvent<LayoutWorkerRequest>): void => {
       payload.graph,
       payload.filters,
       payload.options,
+      payload.revealPath,
     );
 
     self.postMessage(createWorkerSuccessResponse(id, result));
