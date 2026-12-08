@@ -81,8 +81,37 @@ export function CodeViewer({ className }: CodeViewerProps): React.JSX.Element {
   const cursorDebounceRef = useRef<NodeJS.Timeout | null>(null);
   const cursorDisposableRef = useRef<{ dispose: () => void } | null>(null);
 
-  const fileNode = selectedFileId && graph ? graph.files[selectedFileId] : null;
+  const graphFileNode =
+    selectedFileId && graph ? graph.files[selectedFileId] : null;
   const sourceCode = selectedFileId ? fileSources[selectedFileId] : null;
+  const fileNode =
+    graphFileNode ??
+    (selectedFileId &&
+    selectedFileId.startsWith("file:") &&
+    typeof sourceCode === "string"
+      ? (() => {
+          const path = selectedFileId.slice("file:".length);
+          const lastSlash = path.lastIndexOf("/");
+          const name = lastSlash >= 0 ? path.slice(lastSlash + 1) : path;
+          const dotIdx = name.lastIndexOf(".");
+          const extension = dotIdx >= 0 ? name.slice(dotIdx) : "";
+          const dirPath = lastSlash >= 0 ? path.slice(0, lastSlash) : ".";
+          return {
+            id: selectedFileId,
+            path,
+            name,
+            extension,
+            language: getMonacoLanguage(path),
+            sizeBytes: new TextEncoder().encode(sourceCode).byteLength,
+            lineCount: sourceCode.split("\n").length,
+            directoryId: `dir:${dirPath}`,
+            symbolIds: [] as readonly string[],
+            importIds: [] as readonly string[],
+            exportIds: [] as readonly string[],
+            parseError: undefined,
+          };
+        })()
+      : null);
 
   // Programmatic reveal and pulse decoration when activeTarget updates (AC-2)
   const revealAndHighlightLine = useCallback(

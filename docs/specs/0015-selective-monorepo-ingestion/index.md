@@ -1,7 +1,7 @@
 # 0015. Selective monorepo ingestion and smart file prioritization
 
 **Date**: 2026-12-08
-**Status**: Proposed
+**Status**: In Progress
 
 ## Summary
 

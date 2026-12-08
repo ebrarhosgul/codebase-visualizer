@@ -21,7 +21,7 @@ export const MAX_ARCHIVE_DOWNLOAD_BYTES = 100 * 1024 * 1024; // 100 MB
  * Only a token supplied by the user is ever sent. The server never falls back
  * to its own GitHub credential, so anonymous requests stay anonymous.
  */
-function buildHeaders(token?: string): HeadersInit {
+export function buildHeaders(token?: string): HeadersInit {
   const headers: Record<string, string> = {
     Accept: "application/vnd.github.v3+json",
     "User-Agent": USER_AGENT,
@@ -39,7 +39,7 @@ function buildHeaders(token?: string): HeadersInit {
  * Returns null when the limit is exceeded. The cap is enforced while streaming
  * so a missing or dishonest Content-Length cannot bypass it.
  */
-async function readBodyWithLimit(
+export async function readBodyWithLimit(
   response: Response,
   maxBytes: number,
 ): Promise<ArrayBuffer | null> {
@@ -82,7 +82,7 @@ async function readBodyWithLimit(
 /**
  * Parses rate limit reset header timestamp from GitHub HTTP response.
  */
-function parseRateLimitReset(response: Response): number | undefined {
+export function parseRateLimitReset(response: Response): number | undefined {
   const resetHeader = response.headers.get("x-ratelimit-reset");
   if (!resetHeader) {
     return undefined;
@@ -152,6 +152,7 @@ export async function fetchRepoMetadata(
       readonly full_name?: string;
       readonly default_branch?: string;
       readonly description?: string;
+      readonly private?: boolean;
     };
 
     const defaultBranch = data.default_branch || "main";
@@ -165,6 +166,9 @@ export async function fetchRepoMetadata(
         defaultBranch,
         commitSha: defaultBranch,
         ...(data.description ? { description: data.description } : {}),
+        ...(typeof data.private === "boolean"
+          ? { isPrivate: data.private }
+          : {}),
       },
     };
   } catch (err: unknown) {

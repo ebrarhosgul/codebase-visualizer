@@ -233,11 +233,11 @@ Discover repository file trees before downloading contents, ignore nested build 
 **Done when:** `vercel/next.js` finishes end to end ingestion under 8 seconds (well inside the 30 second timeout) and `facebook/react` under 5 seconds with significantly lower peak memory, `vercel/next.js` selects core `packages/next/src/` files instead of examples or shallow configs, truncated tree responses and SSE progress streaming remain resilient, and a rerun of the monorepo benchmark confirms the gains alongside passing tests.
 spec [0015](../specs/0015-selective-monorepo-ingestion/index.md) · code in `src/lib/github/`, `src/lib/parser/`, `src/app/api/ingest/`
 - [x] Design it (spec): `/architect selective monorepo ingestion and smart file prioritization`
-- [ ] Build it: `/develop selective monorepo ingestion and smart file prioritization`
-  - [ ] Thin end to end selective ingestion thread: pipeline types, concurrency pool, Git Trees client, raw fetcher, and SSE route wiring (AC-1, AC-5, AC-9)
-  - [ ] Segment level exclusion and monorepo smart prioritization: nested noise filters, package/entry point scoring, soft balance, and workspace tsconfig merging (AC-2, AC-3, AC-4)
-  - [ ] Truncated tree expansion and resilience hardening: priority subtree expansion, PAT visibility gating, path sanitization, jittered retries, byte caps, and tarball fallback (AC-6, AC-7, AC-8)
-  - [ ] Test suite and monorepo benchmark rerun: Vitest unit and route coverage plus live timing and memory verification on next.js and react (AC-2, AC-3, AC-6, AC-7, AC-8, AC-10)
+- [x] Build it: `/develop selective monorepo ingestion and smart file prioritization`
+  - [x] Thin end to end selective ingestion thread: pipeline types, concurrency pool, Git Trees client, raw fetcher, and SSE route wiring (AC-1, AC-5, AC-9)
+  - [x] Segment level exclusion and monorepo smart prioritization: nested noise filters, package/entry point scoring, soft balance, and workspace tsconfig merging (AC-2, AC-3, AC-4)
+  - [x] Truncated tree expansion and resilience hardening: priority subtree expansion, PAT visibility gating, path sanitization, jittered retries, byte caps, and tarball fallback (AC-6, AC-7, AC-8)
+  - [x] Test suite and monorepo benchmark rerun: Vitest unit and route coverage plus live timing and memory verification on next.js and react (AC-2, AC-3, AC-6, AC-7, AC-8, AC-10)
 - [ ] Verify it: `/check verify selective monorepo ingestion and smart file prioritization`
 - [ ] Test it: `/test selective monorepo ingestion and smart file prioritization`
 

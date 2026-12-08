@@ -118,4 +118,62 @@ export interface GitHubRepoInfo {
   readonly defaultBranch: string;
   readonly commitSha: string;
   readonly description?: string;
+  readonly isPrivate?: boolean;
+}
+
+/**
+ * Raw file, directory, or submodule node returned by the GitHub Git Trees API.
+ */
+export interface GitTreeEntry {
+  readonly path: string;
+  readonly sha: string;
+  readonly type: "blob" | "tree" | "commit";
+  readonly mode?: string;
+  readonly size?: number;
+}
+
+/**
+ * Output of recursive tree discovery plus any targeted subdirectory expansion.
+ */
+export interface GitTreeDiscoveryResult {
+  readonly entries: readonly GitTreeEntry[];
+  readonly truncated: boolean;
+  readonly expandedSubtrees: readonly string[];
+  readonly treeRequestsUsed: number;
+}
+
+/**
+ * Ranked candidate file after hard exclusion and monorepo package scoring.
+ */
+export interface PrioritizedFileCandidate {
+  readonly path: string;
+  readonly sha: string;
+  readonly sizeBytes?: number;
+  readonly score: number;
+  readonly packageKey: string;
+  readonly kind: "source" | "config";
+}
+
+/**
+ * Final selection of up to 200 source files plus up to 10 workspace config files.
+ */
+export interface FileSelectionPlan {
+  readonly sourceFiles: readonly PrioritizedFileCandidate[];
+  readonly configFiles: readonly PrioritizedFileCandidate[];
+  readonly totalEligibleCount: number;
+  readonly wasCapped: boolean;
+  readonly primaryPackageKey?: string;
+}
+
+/**
+ * Result of selective raw fetching (compatible superset of ArchiveExtractionResult).
+ */
+export interface SelectiveFetchResult {
+  readonly files: readonly ExtractedFile[];
+  readonly configFiles: readonly ExtractedFile[];
+  readonly tsconfigContent?: string;
+  readonly totalFilesFound: number;
+  readonly wasCapped: boolean;
+  readonly failedPaths: readonly string[];
+  readonly strategy: "selective" | "tarball";
 }

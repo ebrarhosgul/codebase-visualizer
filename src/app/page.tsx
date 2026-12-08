@@ -22,6 +22,7 @@ export default function Home(): React.JSX.Element {
   );
 
   const graph = useGraphStore((state) => state.graph);
+  const fileSources = useGraphStore((state) => state.fileSources);
   const repository = graph?.repository ?? null;
   const selectedFileId = useGraphStore((state) => state.selectedFileId);
   const revealNode = useGraphStore((state) => state.revealNode);
@@ -32,10 +33,36 @@ export default function Home(): React.JSX.Element {
     setToastMessage(msg);
   }, []);
 
-  const allFiles = useMemo(
-    () => (graph?.files ? Object.values(graph.files) : []),
-    [graph],
-  );
+  const allFiles = useMemo(() => {
+    const graphFiles = graph?.files ? Object.values(graph.files) : [];
+    if (!graph?.files) {
+      return graphFiles;
+    }
+    const extraConfigFiles = Object.entries(fileSources)
+      .filter(([fileId]) => fileId.startsWith("file:") && !graph.files[fileId])
+      .map(([fileId, content]) => {
+        const path = fileId.slice("file:".length);
+        const lastSlash = path.lastIndexOf("/");
+        const name = lastSlash >= 0 ? path.slice(lastSlash + 1) : path;
+        const dotIdx = name.lastIndexOf(".");
+        const extension = dotIdx >= 0 ? name.slice(dotIdx) : "";
+        const dirPath = lastSlash >= 0 ? path.slice(0, lastSlash) : ".";
+        return {
+          id: fileId,
+          path,
+          name,
+          extension,
+          language: extension === ".json" ? "json" : "plaintext",
+          sizeBytes: new TextEncoder().encode(content).byteLength,
+          lineCount: content.split("\n").length,
+          directoryId: `dir:${dirPath}`,
+          symbolIds: [] as readonly string[],
+          importIds: [] as readonly string[],
+          exportIds: [] as readonly string[],
+        };
+      });
+    return [...graphFiles, ...extraConfigFiles];
+  }, [graph, fileSources]);
 
   const handleSelectFile = useCallback(
     (fileId: string) => {

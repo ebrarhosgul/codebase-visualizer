@@ -9,6 +9,7 @@ import {
   isSourceFile,
   isBinaryFile,
 } from "@/entities";
+import { isExcludedPath } from "./file-prioritizer";
 export { SOURCE_EXTENSIONS, BINARY_EXTENSIONS, isSourceFile, isBinaryFile };
 
 const IGNORED_DIRECTORY_PREFIXES = [
@@ -154,22 +155,25 @@ export async function unpackRepositoryTarball(
         return;
       }
 
-      // Skip ignored directories
-      const isIgnored = IGNORED_DIRECTORY_PREFIXES.some((prefix) =>
-        strippedPath.startsWith(prefix),
-      );
-      if (isIgnored) {
-        stream.resume();
-        next();
-        return;
-      }
-
       // Check for tsconfig.json / jsconfig.json
       const isTsConfig =
         strippedPath === "tsconfig.json" ||
         strippedPath === "jsconfig.json" ||
         strippedPath.endsWith("/tsconfig.json") ||
         strippedPath.endsWith("/jsconfig.json");
+
+      // Skip ignored directories (delegate to shared segment-level exclusion)
+      const isIgnored =
+        !isTsConfig &&
+        (IGNORED_DIRECTORY_PREFIXES.some((prefix) =>
+          strippedPath.startsWith(prefix),
+        ) ||
+          isExcludedPath(strippedPath));
+      if (isIgnored) {
+        stream.resume();
+        next();
+        return;
+      }
 
       const isSource = isSourceFile(strippedPath);
       const isBinary = isBinaryFile(strippedPath);
