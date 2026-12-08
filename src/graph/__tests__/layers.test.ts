@@ -77,6 +77,14 @@ describe("Architectural Layer Taxonomy and Classification", () => {
     expect(layers.map((l) => l.id)).toEqual(["components", "hooks", "utils"]);
   });
 
+  it("classifies routes, pages, and main/app entry filenames as app layer", () => {
+    expect(classifyLayerForPath("src/routes/dashboard.tsx")).toBe("app");
+    expect(classifyLayerForPath("src/pages/settings.tsx")).toBe("app");
+    expect(classifyLayerForPath("src/main.ts")).toBe("app");
+    expect(classifyLayerForPath("src/app.tsx")).toBe("app");
+    expect(classifyLayerForPath("src/main.mjs")).toBe("app");
+  });
+
   it("returns empty array for null or empty graph", () => {
     expect(classifyArchitecturalLayers(null)).toEqual([]);
     expect(

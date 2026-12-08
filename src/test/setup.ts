@@ -27,6 +27,27 @@ if (typeof globalThis.ResizeObserver === "undefined") {
   globalThis.ResizeObserver = MockResizeObserver;
 }
 
+// Polyfill DOMMatrixReadOnly for React Flow updateNodeInternals in jsdom
+if (typeof globalThis.DOMMatrixReadOnly === "undefined") {
+  class MockDOMMatrixReadOnly {
+    m22 = 1;
+    constructor(transform?: string) {
+      if (transform) {
+        const match = transform.match(/matrix\(([^)]+)\)/);
+        if (match) {
+          const parts = match[1]!.split(",").map(Number);
+          if (parts.length >= 4 && Number.isFinite(parts[3])) {
+            this.m22 = parts[3]!;
+          }
+        }
+      }
+    }
+  }
+  (
+    globalThis as unknown as { DOMMatrixReadOnly: typeof MockDOMMatrixReadOnly }
+  ).DOMMatrixReadOnly = MockDOMMatrixReadOnly;
+}
+
 // Polyfill localStorage for Node 22 jsdom tests where globalThis.localStorage lacks setItem
 const createStorageMock = () => {
   let store: Record<string, string> = {};

@@ -38,10 +38,10 @@ export function NodeInspector({
   const selectedLayers = useGraphStore((state) => state.selectedLayers);
   const collapsedFolderIds = useGraphStore((state) => state.collapsedFolderIds);
   const searchQuery = useGraphStore((state) => state.searchQuery);
+  const hideSupport = useGraphStore((state) => state.hideSupport);
   const hideExternal = useGraphStore((state) => state.hideExternal);
 
   const navigateToTarget = useGraphStore((state) => state.navigateToTarget);
-  const selectNode = useGraphStore((state) => state.selectNode);
   const revealNode = useGraphStore((state) => state.revealNode);
   const resetAllFilters = useGraphStore((state) => state.resetAllFilters);
   const setActiveRightTab = useWorkspaceStore(
@@ -57,8 +57,16 @@ export function NodeInspector({
       collapsedFolderIds,
       searchQuery,
       hideExternal,
+      hideSupport,
     });
-  }, [graph, selectedLayers, collapsedFolderIds, searchQuery, hideExternal]);
+  }, [
+    graph,
+    selectedLayers,
+    collapsedFolderIds,
+    searchQuery,
+    hideExternal,
+    hideSupport,
+  ]);
 
   // Determine if active selection is currently visible on the filtered canvas
   const isVisibleOnCanvas = useMemo(() => {
@@ -99,7 +107,7 @@ export function NodeInspector({
         <p className="text-xs font-medium text-text-primary">
           No Node Selected
         </p>
-        <p className="text-[11px] text-text-muted mt-1 max-w-[220px]">
+        <p className="text-xs text-text-muted mt-1 max-w-[220px]">
           Select any file, symbol, or directory on the canvas to inspect its
           architectural dependencies.
         </p>
@@ -126,10 +134,7 @@ export function NodeInspector({
 
   return (
     <div
-      className={cn(
-        "p-4 text-xs space-y-4 overflow-y-auto h-full select-none",
-        className,
-      )}
+      className={cn("p-5 text-sm space-y-6 overflow-y-auto h-full", className)}
       data-testid="node-inspector-panel"
     >
       {/* Warning banner if node is hidden by active filter (AC-9) */}
@@ -138,11 +143,11 @@ export function NodeInspector({
           className="p-3 rounded-xl bg-status-warning/10 border border-status-warning/20 text-status-warning space-y-2"
           data-testid="node-hidden-warning"
         >
-          <div className="flex items-center gap-1.5 font-semibold text-[11px]">
+          <div className="flex items-center gap-1.5 font-semibold text-xs">
             <AlertTriangle className="w-4 h-4 text-status-warning shrink-0" />
             <span>Filtered from canvas</span>
           </div>
-          <p className="text-[11px] text-status-warning/80 leading-relaxed">
+          <p className="text-xs text-status-warning/80 leading-relaxed">
             This module is hidden by current layer filters, folder collapse, or
             search.
           </p>
@@ -151,7 +156,7 @@ export function NodeInspector({
               size="sm"
               variant="secondary"
               onClick={() => revealNode(detail.nodeId)}
-              className="text-[11px] h-6 px-2 gap-1 bg-status-warning/20 hover:bg-status-warning/30 text-status-warning border border-status-warning/30"
+              className="text-xs h-6 px-2 gap-1 bg-status-warning/20 hover:bg-status-warning/30 text-status-warning border border-status-warning/30"
               data-testid="inspector-reveal-node-btn"
             >
               <Eye className="w-3 h-3" />
@@ -161,7 +166,7 @@ export function NodeInspector({
               size="sm"
               variant="ghost"
               onClick={resetAllFilters}
-              className="text-[11px] h-6 px-2 gap-1 text-status-warning hover:text-white"
+              className="text-xs h-6 px-2 gap-1 text-status-warning hover:text-white"
               data-testid="inspector-reset-filters-btn"
             >
               <RotateCcw className="w-3 h-3" />
@@ -179,7 +184,7 @@ export function NodeInspector({
         <div className="flex items-center justify-between gap-2">
           <Badge
             variant="default"
-            className="text-[10px] font-mono px-2 py-0.5 border"
+            className="text-xs font-mono px-2 py-0.5 border"
             style={{
               borderColor: `${layerDef.color}40`,
               color: layerDef.color,
@@ -189,7 +194,7 @@ export function NodeInspector({
             {layerDef.label}
           </Badge>
 
-          <span className="text-[10px] font-mono uppercase tracking-wider text-text-muted">
+          <span className="text-xs font-mono uppercase tracking-wider text-text-muted">
             {detail.entityType}
           </span>
         </div>
@@ -219,7 +224,7 @@ export function NodeInspector({
               {detail.displayName}
             </h3>
             <p
-              className="text-[10px] font-mono text-text-muted truncate"
+              className="text-xs font-mono text-text-muted truncate"
               title={detail.filePath}
               data-testid="node-inspector-filepath"
             >
@@ -231,33 +236,33 @@ export function NodeInspector({
 
       {/* Connectivity & Volume Metrics (AC-7) */}
       <div
-        className="grid grid-cols-2 gap-2 p-2.5 rounded-xl bg-surface-canvas border border-border-subtle font-mono text-[11px]"
+        className="grid grid-cols-2 gap-x-6 gap-y-4 py-1 text-sm"
         data-testid="node-inspector-metrics"
       >
         <div className="space-y-0.5">
-          <span className="text-text-muted text-[10px]">
+          <span className="text-text-muted text-xs">
             Incoming Callers (Fan In)
           </span>
           <p
-            className="text-sm font-semibold text-accent-text"
+            className="text-xl font-semibold text-text-primary"
             data-testid="metric-fan-in"
           >
             {detail.metrics.fanIn}
           </p>
         </div>
         <div className="space-y-0.5">
-          <span className="text-text-muted text-[10px]">
+          <span className="text-text-muted text-xs">
             Outgoing Dependencies (Fan Out)
           </span>
           <p
-            className="text-sm font-semibold text-text-secondary"
+            className="text-xl font-semibold text-text-primary"
             data-testid="metric-fan-out"
           >
             {detail.metrics.fanOut}
           </p>
         </div>
         <div className="space-y-0.5 pt-1 border-t border-border-subtle">
-          <span className="text-text-muted text-[10px]">Lines</span>
+          <span className="text-text-muted text-xs">Lines</span>
           <p
             className="text-xs font-semibold text-text-primary"
             data-testid="metric-line-count"
@@ -266,7 +271,7 @@ export function NodeInspector({
           </p>
         </div>
         <div className="space-y-0.5 pt-1 border-t border-border-subtle">
-          <span className="text-text-muted text-[10px]">Symbols</span>
+          <span className="text-text-muted text-xs">Symbols</span>
           <p
             className="text-xs font-semibold text-text-primary"
             data-testid="metric-symbol-count"
@@ -279,9 +284,9 @@ export function NodeInspector({
       {/* Directory Constituent Files List (if directory) */}
       {detail.directoryDetails && (
         <div className="space-y-2">
-          <div className="text-[11px] font-semibold text-text-primary flex items-center justify-between">
+          <div className="text-xs font-semibold text-text-primary flex items-center justify-between">
             <span>Contained Files ({detail.directoryDetails.totalFiles})</span>
-            <span className="text-[10px] text-text-muted font-mono">
+            <span className="text-xs text-text-muted font-mono">
               {detail.directoryDetails.totalSymbols} symbols
             </span>
           </div>
@@ -294,8 +299,8 @@ export function NodeInspector({
               <button
                 key={f.id}
                 type="button"
-                onClick={() => selectNode(f.id)}
-                className="w-full flex items-center justify-between p-1.5 rounded-lg bg-surface-canvas hover:bg-surface-active border border-border-subtle text-left font-mono text-[11px] transition-colors cursor-pointer group"
+                onClick={() => revealNode(f.id)}
+                className="w-full flex items-center justify-between px-2 py-2 rounded-md hover:bg-surface-hover text-left font-mono text-xs transition-colors cursor-pointer group"
                 data-testid={`constituent-file-${f.id}`}
               >
                 <div className="flex items-center gap-1.5 min-w-0">
@@ -304,7 +309,7 @@ export function NodeInspector({
                     {f.name}
                   </span>
                 </div>
-                <span className="text-[10px] text-text-muted shrink-0">
+                <span className="text-xs text-text-muted shrink-0">
                   {f.lineCount}L
                 </span>
               </button>
@@ -315,7 +320,7 @@ export function NodeInspector({
 
       {/* Incoming Callers / Dependencies with Dual Action Navigation (AC-8) */}
       <div className="space-y-2">
-        <div className="text-[11px] font-semibold text-text-primary flex items-center gap-1.5">
+        <div className="text-xs font-semibold text-text-primary flex items-center gap-1.5">
           <ArrowDownLeft className="w-3.5 h-3.5 text-accent-text" />
           <span>Incoming Callers ({detail.incomingDependencies.length})</span>
         </div>
@@ -336,7 +341,7 @@ export function NodeInspector({
                     dep.callLine,
                   )
                 }
-                className="w-full flex items-center justify-between gap-2 p-1.5 rounded-lg bg-surface-canvas hover:bg-surface-active border border-border-subtle text-left font-mono text-[11px] transition-colors cursor-pointer group"
+                className="w-full flex items-center justify-between gap-2 px-2 py-2 rounded-md hover:bg-surface-hover text-left font-mono text-xs transition-colors cursor-pointer group"
                 title="Click to center on canvas and reveal declaration in Monaco code viewer"
                 data-testid={`incoming-dep-${idx}`}
               >
@@ -346,15 +351,12 @@ export function NodeInspector({
                     <ExternalLink className="w-2.5 h-2.5 text-text-muted group-hover:text-accent-text opacity-0 group-hover:opacity-100 transition-opacity" />
                   </div>
                   {dep.sourceSymbolName && (
-                    <div className="text-[10px] text-accent-text truncate">
+                    <div className="text-xs text-accent-text truncate">
                       {dep.sourceSymbolName}()
                     </div>
                   )}
                 </div>
-                <Badge
-                  variant="default"
-                  className="text-[9px] font-mono shrink-0"
-                >
+                <Badge variant="default" className="text-xs font-mono shrink-0">
                   {dep.dependencyKind}
                   {dep.callLine != null ? ` :L${dep.callLine}` : ""}
                 </Badge>
@@ -362,7 +364,7 @@ export function NodeInspector({
             ))}
           </div>
         ) : (
-          <p className="text-[11px] text-text-muted italic font-mono pl-1">
+          <p className="text-xs text-text-muted italic font-mono pl-1">
             No incoming callers recorded
           </p>
         )}
@@ -370,7 +372,7 @@ export function NodeInspector({
 
       {/* Outgoing Dependencies with Dual Action Navigation (AC-8) */}
       <div className="space-y-2">
-        <div className="text-[11px] font-semibold text-text-primary flex items-center gap-1.5">
+        <div className="text-xs font-semibold text-text-primary flex items-center gap-1.5">
           <ArrowUpRight className="w-3.5 h-3.5 text-text-secondary" />
           <span>
             Outgoing Dependencies ({detail.outgoingDependencies.length})
@@ -393,7 +395,7 @@ export function NodeInspector({
                     dep.callLine,
                   )
                 }
-                className="w-full flex items-center justify-between gap-2 p-1.5 rounded-lg bg-surface-canvas hover:bg-surface-active border border-border-subtle text-left font-mono text-[11px] transition-colors cursor-pointer group"
+                className="w-full flex items-center justify-between gap-2 px-2 py-2 rounded-md hover:bg-surface-hover text-left font-mono text-xs transition-colors cursor-pointer group"
                 title="Click to center on canvas and reveal declaration in Monaco code viewer"
                 data-testid={`outgoing-dep-${idx}`}
               >
@@ -403,15 +405,12 @@ export function NodeInspector({
                     <ExternalLink className="w-2.5 h-2.5 text-text-muted group-hover:text-accent-text opacity-0 group-hover:opacity-100 transition-opacity" />
                   </div>
                   {dep.targetSymbolName && (
-                    <div className="text-[10px] text-text-secondary truncate">
+                    <div className="text-xs text-text-secondary truncate">
                       {dep.targetSymbolName}()
                     </div>
                   )}
                 </div>
-                <Badge
-                  variant="default"
-                  className="text-[9px] font-mono shrink-0"
-                >
+                <Badge variant="default" className="text-xs font-mono shrink-0">
                   {dep.dependencyKind}
                   {dep.callLine != null ? ` :L${dep.callLine}` : ""}
                 </Badge>
@@ -419,7 +418,7 @@ export function NodeInspector({
             ))}
           </div>
         ) : (
-          <p className="text-[11px] text-text-muted italic font-mono pl-1">
+          <p className="text-xs text-text-muted italic font-mono pl-1">
             No outgoing dependencies recorded
           </p>
         )}
@@ -428,7 +427,7 @@ export function NodeInspector({
       {/* Exported Symbols (AC-7) */}
       {detail.exportedSymbols.length > 0 && (
         <div className="space-y-2">
-          <div className="text-[11px] font-semibold text-text-primary flex items-center gap-1.5">
+          <div className="text-xs font-semibold text-text-primary flex items-center gap-1.5">
             <Code2 className="w-3.5 h-3.5 text-text-secondary" />
             <span>Exported Symbols ({detail.exportedSymbols.length})</span>
           </div>
@@ -444,19 +443,17 @@ export function NodeInspector({
                 onClick={() =>
                   handleDualActionNavigate(detail.nodeId, sym.id, sym.line)
                 }
-                className="w-full flex items-center justify-between p-1.5 rounded-lg bg-surface-canvas hover:bg-surface-active border border-border-subtle text-left font-mono text-[11px] transition-colors cursor-pointer group"
+                className="w-full flex items-center justify-between px-2 py-2 rounded-md hover:bg-surface-hover text-left font-mono text-xs transition-colors cursor-pointer group"
                 data-testid={`exported-symbol-${sym.name}`}
               >
                 <span className="text-text-secondary group-hover:text-text-primary font-medium truncate">
                   {sym.name}
                 </span>
                 <div className="flex items-center gap-1.5 shrink-0">
-                  <Badge variant="default" className="text-[9px] font-mono">
+                  <Badge variant="default" className="text-xs font-mono">
                     {sym.kind}
                   </Badge>
-                  <span className="text-[10px] text-text-muted">
-                    L{sym.line}
-                  </span>
+                  <span className="text-xs text-text-muted">L{sym.line}</span>
                 </div>
               </button>
             ))}
@@ -467,7 +464,7 @@ export function NodeInspector({
       {/* Internal Declarations (AC-7) */}
       {detail.internalSymbols.length > 0 && (
         <div className="space-y-2">
-          <div className="text-[11px] font-semibold text-text-secondary flex items-center gap-1.5">
+          <div className="text-xs font-semibold text-text-secondary flex items-center gap-1.5">
             <Code2 className="w-3.5 h-3.5 text-text-muted" />
             <span>Internal Declarations ({detail.internalSymbols.length})</span>
           </div>
@@ -483,17 +480,15 @@ export function NodeInspector({
                 onClick={() =>
                   handleDualActionNavigate(detail.nodeId, sym.id, sym.line)
                 }
-                className="w-full flex items-center justify-between p-1.5 rounded-lg bg-surface-canvas hover:bg-surface-active border border-border-subtle text-left font-mono text-[11px] transition-colors cursor-pointer group"
+                className="w-full flex items-center justify-between px-2 py-2 rounded-md hover:bg-surface-hover text-left font-mono text-xs transition-colors cursor-pointer group"
                 data-testid={`internal-symbol-${sym.name}`}
               >
                 <span className="text-text-muted group-hover:text-text-secondary truncate">
                   {sym.name}
                 </span>
                 <div className="flex items-center gap-1.5 shrink-0">
-                  <span className="text-[9px] text-text-muted">{sym.kind}</span>
-                  <span className="text-[10px] text-text-muted">
-                    L{sym.line}
-                  </span>
+                  <span className="text-xs text-text-muted">{sym.kind}</span>
+                  <span className="text-xs text-text-muted">L{sym.line}</span>
                 </div>
               </button>
             ))}

@@ -24,6 +24,8 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 11 | Canvas performance optimization | Slice 7 | done |
 | 12 | Web Worker isolation for layout and parsing computations | Slice 8 | done |
 | 13 | Zero friction demo mode with graph heuristics | Slice 9 | done |
+| 14 | Design system overhaul | Slice 10 | in-progress |
+| 15 | Graph layout and canvas overhaul | Slice 11 | in-progress |
 | 14 | AI video explainer walkthroughs and canvas state sync | Slice 10 | done |
 | 15 | Selective monorepo ingestion and smart file prioritization | Slice 11 | in-progress |
 
@@ -208,23 +210,36 @@ spec [0013](../specs/0013-zero-friction-demo-mode/index.md) · code in `src/lib/
 - [x] Test it: `/test zero friction demo mode with graph heuristics`
 - [x] Review it: `/check review zero friction demo mode with graph heuristics`
 
-## Slice 10: AI video explainer walkthroughs and canvas state sync
+## Slice 10: Design system overhaul
 
-### 14. AI video explainer walkthroughs and canvas state sync · done
-Generate asynchronous video walkthroughs of codebase architecture inside the trace panel using a user supplied API key, and synchronize video playback cues with live node highlighting on the graph canvas.
-**Done when:** users can save a personal video provider key in an encrypted cookie, toggle video generation from the trace panel, watch the generated architectural walkthrough once polling completes, see canvas nodes highlight in sync with video timestamps, and receive a clear quota notice if rate limits are reached.
-spec [0014](../specs/0014-ai-video-explainer-walkthroughs/index.md) · code in `src/lib/ai/video/`, `src/app/api/ai/video/`, `src/components/trace/video-walkthrough-player.tsx`, `src/stores/graph-store.ts`
-- [x] Design it (spec): `/architect AI video explainer walkthroughs and canvas state sync`
-- [x] Build it: `/develop AI video explainer walkthroughs and canvas state sync`
-  - [x] Thin end to end walkthrough thread: types, client cue mapper, Scrimba and demo routes, store video highlight state, inline HTML5 player, and canvas cue sync (AC-2, AC-3, AC-4, AC-5, AC-6, AC-7, AC-8)
-  - [x] Encrypted Scrimba BYOK cookie and KeySettingsDialog integration: `cv_ai_key_scrimba` cookie isolation and Scrimba provider tab (AC-1, AC-3)
-  - [x] Polling resilience, configurable rate limiting, credential redaction, and expired URL recovery (AC-5, AC-11, AC-12)
-  - [x] Canvas manual pan pause, collapsed folder targeting, hidden node banner, and lifecycle interrupts (AC-8, AC-9, AC-10, AC-12)
-  - [x] Unit, route, hook, and component verification suite (AC-1, AC-2, AC-3, AC-4, AC-5, AC-6, AC-7, AC-8, AC-9, AC-10, AC-11, AC-12)
-- [x] Verify it: `/check verify AI video explainer walkthroughs and canvas state sync`
-- [x] Test it: `/test AI video explainer walkthroughs and canvas state sync`
-- [x] Review it: `/check review AI video explainer walkthroughs and canvas state sync`
-- [x] Document it: `/document AI video explainer walkthroughs and canvas state sync`
+### 14. Design system overhaul · in-progress
+Refresh the visual language across the workspace using the direction in `docs/design.md`. Keep the interface clear, consistent, accessible, and fast on large graphs.
+**Done when:** color, typography, spacing, components, and graph states follow one cohesive system in both themes, unnecessary visual clutter is removed, and canvas interaction performance is verified against the existing performance goals.
+**Spec:** [0004](../specs/0004-design-system-and-ui-foundation/index.md#proposed-design-system-overhaul)
+- [x] Design it (spec): `/architect design system overhaul`
+- [ ] Build it: `/develop design system overhaul`
+  - [ ] Baseline and a complete token, control, graph, and editor thread in both themes (OAC-1, OAC-3, OAC-5, OAC-6, OAC-7)
+  - [ ] Workspace controls, panels, states, and responsive behavior (OAC-2, OAC-5, OAC-7)
+  - [ ] Graph and editor theme migration (OAC-3, OAC-4, OAC-6, OAC-7)
+  - [ ] Accessibility, contrast, and performance verification (OAC-1 through OAC-7)
+- [ ] Verify it: `/check verify design system overhaul`
+- [ ] Test it: `/test design system overhaul`
+
+## Slice 11: Graph layout and canvas overhaul
+
+### 15. Graph layout and canvas overhaul · in-progress
+Make the repository map easier to scan and follow. Give nodes and groups room to breathe, open to a useful overview, and make it easy to focus on a dependency path and return to the map.
+**Done when:** on small and dense repositories, the overview fits the available canvas without forcing the workspace to scroll, nodes and groups have readable spacing at inspection zoom, and you can follow a selected dependency or trace in order and tell which way each link points. You can keep your bearings when filters or panel sizes change, return to the overview, and still navigate between the graph and source code. The canvas stays usable in narrow workspaces and meets the existing interaction performance goals on dense graphs.
+**Spec:** [0015](../specs/0015-graph-layout-and-canvas-overhaul/index.md) · code in [canvas](../../src/components/canvas), [graph](../../src/graph), [use-async-graph-layout.ts](../../src/hooks/use-async-graph-layout.ts), [graph-store.ts](../../src/stores/graph-store.ts)
+- [x] Design it (spec): `/architect graph layout and canvas overhaul`
+- [x] Build it: `/develop graph layout and canvas overhaul`
+  - [x] Collapse base map cross group arrows to one per ordered group pair and hide internal same folder links (AC-1, AC-2, AC-8)
+  - [x] Unify node click into vertical parent and child isolated view with code sync and camera restore (AC-3, AC-5, AC-8)
+  - [x] Use vertical isolated path flow on all screen sizes while keeping narrow toolbar breakpoints (AC-3, AC-4, AC-5, AC-6)
+  - [x] Update tests, verify narrow controls and worker recovery, and confirm 60 FPS on the 300 node fixture (AC-1 through AC-8)
+- [x] Verify it: `/check verify graph layout and canvas overhaul`
+- [ ] Test it: `/test graph layout and canvas overhaul`
+- [ ] Review it: `/check review graph layout and canvas overhaul`
 
 ## Slice 11: Selective monorepo ingestion and smart file prioritization
 

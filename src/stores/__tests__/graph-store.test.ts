@@ -46,6 +46,18 @@ describe("useGraphStore", () => {
     expect(useGraphStore.getState().selectedFileId).toBeNull();
   });
 
+  it("preserves selected file and active target when selecting an external node", () => {
+    useGraphStore.getState().selectNode("file:src/index.ts");
+    const targetBefore = useGraphStore.getState().activeTarget;
+
+    useGraphStore.getState().selectNode("ext:react");
+    const stateAfter = useGraphStore.getState();
+
+    expect(stateAfter.selectedNodeId).toBe("ext:react");
+    expect(stateAfter.selectedFileId).toBe("file:src/index.ts");
+    expect(stateAfter.activeTarget).toEqual(targetBefore);
+  });
+
   it("manually sets graph and repository data", () => {
     const mockGraph = {
       schemaVersion: 1,
@@ -507,6 +519,8 @@ describe("useGraphStore", () => {
 
   it("sets search query, toggles external, and resets all filters", () => {
     const store = useGraphStore.getState();
+    expect(store.hideExternal).toBe(true);
+    expect(store.hideSupport).toBe(true);
     store.setSearchQuery("Button");
     store.toggleHideExternal();
     store.setLayerFilters(["components"]);
@@ -514,7 +528,7 @@ describe("useGraphStore", () => {
 
     let state = useGraphStore.getState();
     expect(state.searchQuery).toBe("Button");
-    expect(state.hideExternal).toBe(true);
+    expect(state.hideExternal).toBe(false);
     expect(state.selectedLayers).toEqual(["components"]);
     expect(state.collapsedFolderIds).toEqual(["src/components"]);
 
@@ -607,7 +621,6 @@ describe("useGraphStore", () => {
     store.setLayerFilters(["utils"]);
     store.toggleFolderCollapse("src/components");
     store.setSearchQuery("unrelated");
-    store.toggleHideExternal();
 
     expect(useGraphStore.getState().selectedLayers).toEqual(["utils"]);
     expect(useGraphStore.getState().collapsedFolderIds).toEqual([
@@ -767,7 +780,7 @@ describe("useGraphStore", () => {
     // Focus step 1 ("file:b.ts")
     store.focusTraceStep(1);
     expect(useGraphStore.getState().activeStepIndex).toBe(1);
-    expect(useGraphStore.getState().selectedNodeId).toBe("file:b.ts");
+    expect(useGraphStore.getState().selectedNodeId).toBeNull();
 
     // Invalid step index resets activeStepIndex
     store.focusTraceStep(99);
@@ -799,6 +812,56 @@ describe("useGraphStore", () => {
     store.reset();
     expect(useGraphStore.getState().activeTrace).toBeNull();
     expect(useGraphStore.getState().highlightedNodeIds).toEqual([]);
+  });
+
+  it("keeps filters for targets in an isolated path and exits for outside targets", () => {
+    const graph = {
+      files: {
+        "file:src/a.ts": { id: "file:src/a.ts", path: "src/a.ts" },
+        "file:src/b.ts": { id: "file:src/b.ts", path: "src/b.ts" },
+      },
+      symbols: {},
+      directories: {},
+      externalModules: {},
+      edges: {},
+    } as unknown as CodebaseGraph;
+    useGraphStore.setState({
+      graph,
+      collapsedFolderIds: ["src"],
+      selectedLayers: ["components"],
+      searchQuery: "query",
+      hideExternal: true,
+    });
+    const trace = {
+      id: "trace:a",
+      sourceNodeId: "file:src/a.ts",
+      targetNodeId: "file:src/a.ts",
+      stepNodeIds: ["file:src/a.ts", "file:src/a.ts"],
+      stepEdgeIds: ["edge:self"],
+      hopCount: 1,
+      rationale: null,
+      createdAt: new Date().toISOString(),
+    };
+    const store = useGraphStore.getState();
+    store.setActiveTrace(trace);
+    const sequence = useGraphStore.getState().pathActivationSequence;
+    store.setActiveTrace(trace);
+    expect(useGraphStore.getState().pathActivationSequence).toBe(sequence + 1);
+    store.setPathIsolated(true);
+    useGraphStore.setState({ activeStepIndex: 1 });
+    store.revealNode("file:src/a.ts", "tree");
+    expect(useGraphStore.getState().activeStepIndex).toBe(1);
+    expect(useGraphStore.getState().collapsedFolderIds).toEqual(["src"]);
+    expect(useGraphStore.getState().selectedLayers).toEqual(["components"]);
+    expect(useGraphStore.getState().searchQuery).toBe("query");
+    expect(useGraphStore.getState().hideExternal).toBe(true);
+    store.navigateToTarget({
+      fileId: "file:src/b.ts",
+      source: "search",
+      timestamp: Date.now(),
+    });
+    expect(useGraphStore.getState().isPathIsolated).toBe(false);
+    expect(useGraphStore.getState().collapsedFolderIds).toEqual([]);
   });
 
   it("hydrates from client IndexedDB cache on cache_hit SSE event (covers: AC-1, AC-2)", async () => {
@@ -1365,76 +1428,266 @@ describe("useGraphStore", () => {
     });
   });
 
-  describe("Video walkthrough canvas state sync (AC-8, AC-9, AC-12)", () => {
-    it("sets video cue highlights, edge highlights, and focal node with highlightSource video", () => {
-      useGraphStore.getState().setVideoCueHighlight({
-        nodeIds: ["node-alpha", "node-beta"],
-        edgeIds: ["edge-alpha-beta"],
-        focalNodeId: "node-alpha",
+  describe("isolated path navigation with symbol targets", () => {
+    it("stays in isolated path view when navigating to a symbol inside a file step", () => {
+      const mockGraph = {
+        schemaVersion: 1,
+        repository: {
+          id: "repo:test/repo",
+          owner: "test",
+          name: "repo",
+          fullName: "test/repo",
+          defaultBranch: "main",
+          commitSha: "sha1",
+          analyzedAt: "2026-01-01T00:00:00.000Z",
+          totalFiles: 2,
+          totalSymbols: 1,
+          languages: { typescript: 2 },
+          schemaVersion: 1,
+        },
+        directories: {},
+        files: {
+          "file:src/a.ts": {
+            id: "file:src/a.ts",
+            path: "src/a.ts",
+            name: "a.ts",
+            extension: "ts",
+            language: "typescript",
+            directoryId: "dir:src",
+            symbolIds: ["symbol:src/a.ts:run"],
+            loc: 20,
+          },
+          "file:src/b.ts": {
+            id: "file:src/b.ts",
+            path: "src/b.ts",
+            name: "b.ts",
+            extension: "ts",
+            language: "typescript",
+            directoryId: "dir:src",
+            symbolIds: [],
+            loc: 10,
+          },
+        },
+        symbols: {
+          "symbol:src/a.ts:run": {
+            id: "symbol:src/a.ts:run",
+            name: "run",
+            kind: "function",
+            fileId: "file:src/a.ts",
+            location: {
+              fileId: "file:src/a.ts",
+              startLine: 5,
+              startColumn: 1,
+              endLine: 15,
+              endColumn: 1,
+            },
+            isExported: true,
+          },
+        },
+        externalModules: {},
+        edges: {
+          "edge:1": {
+            id: "edge:1",
+            source: "file:src/a.ts",
+            target: "file:src/b.ts",
+            kind: "import",
+            weight: 1,
+            isExternal: false,
+          },
+        },
+      } as unknown as CodebaseGraph;
+
+      useGraphStore.getState().setGraph(mockGraph);
+      useGraphStore.getState().setActiveTrace({
+        id: "trace:ab",
+        sourceNodeId: "file:src/a.ts",
+        targetNodeId: "file:src/b.ts",
+        stepNodeIds: ["file:src/a.ts", "file:src/b.ts"],
+        stepEdgeIds: ["edge:1"],
+        hopCount: 1,
+        rationale: null,
+        createdAt: "2026-01-01T00:00:00.000Z",
+      });
+      useGraphStore.getState().setPathIsolated(true);
+      useGraphStore.setState({ activeStepIndex: 0 });
+
+      useGraphStore.getState().navigateToTarget({
+        fileId: "file:src/a.ts",
+        symbolId: "symbol:src/a.ts:run",
+        line: 8,
+        source: "editor",
+        timestamp: Date.now(),
       });
 
       const state = useGraphStore.getState();
-      expect(state.highlightSource).toBe("video");
-      expect(state.highlightedNodeIds).toEqual(["node-alpha", "node-beta"]);
-      expect(state.highlightedEdgeIds).toEqual(["edge-alpha-beta"]);
-      expect(state.videoFocalNodeId).toBe("node-alpha");
-      expect(state.activeTrace).toBeNull();
+      expect(state.isPathIsolated).toBe(true);
+      expect(state.activeStepIndex).toBe(0);
+      expect(state.selectedFileId).toBe("file:src/a.ts");
+      expect(state.selectedNodeId).toBe("symbol:src/a.ts:run");
     });
 
-    it("toggles video auto pan state via setVideoAutoPan", () => {
-      expect(useGraphStore.getState().isVideoAutoPanEnabled).toBe(true);
-
-      useGraphStore.getState().setVideoAutoPan(false);
-      expect(useGraphStore.getState().isVideoAutoPanEnabled).toBe(false);
-
-      useGraphStore.getState().setVideoAutoPan(true);
-      expect(useGraphStore.getState().isVideoAutoPanEnabled).toBe(true);
-    });
-
-    it("clears video highlights when a canvas node is selected (AC-12)", () => {
-      useGraphStore.getState().setVideoCueHighlight({
-        nodeIds: ["node-alpha"],
-        edgeIds: [],
-        focalNodeId: "node-alpha",
+    it("prefers an exact symbol step match over a file step match when isolated", () => {
+      useGraphStore.getState().setActiveTrace({
+        id: "trace:file-sym",
+        sourceNodeId: "file:src/a.ts",
+        targetNodeId: "symbol:src/a.ts:run",
+        stepNodeIds: ["file:src/a.ts", "symbol:src/a.ts:run"],
+        stepEdgeIds: [],
+        hopCount: 0,
+        rationale: null,
+        createdAt: "2026-01-01T00:00:00.000Z",
       });
-      expect(useGraphStore.getState().highlightSource).toBe("video");
+      useGraphStore.getState().setPathIsolated(true);
+      useGraphStore.setState({ activeStepIndex: 0 });
 
-      useGraphStore.getState().selectNode("file:src/index.ts");
-      const state = useGraphStore.getState();
-      expect(state.highlightSource).toBeNull();
-      expect(state.highlightedNodeIds).toEqual([]);
-      expect(state.videoFocalNodeId).toBeNull();
-    });
-
-    it("clears video highlights when trace or glow is cleared (AC-12)", () => {
-      useGraphStore.getState().setVideoCueHighlight({
-        nodeIds: ["node-alpha"],
-        edgeIds: ["edge-1"],
-        focalNodeId: "node-alpha",
+      useGraphStore.getState().navigateToTarget({
+        fileId: "file:src/a.ts",
+        symbolId: "symbol:src/a.ts:run",
+        line: 8,
+        source: "editor",
+        timestamp: Date.now(),
       });
 
-      useGraphStore.getState().clearTrace();
       const state = useGraphStore.getState();
-      expect(state.highlightSource).toBeNull();
-      expect(state.highlightedNodeIds).toEqual([]);
-      expect(state.highlightedEdgeIds).toEqual([]);
-      expect(state.videoFocalNodeId).toBeNull();
+      expect(state.isPathIsolated).toBe(true);
+      expect(state.activeStepIndex).toBe(1);
+    });
+  });
+
+  it("reveals hidden external modules and preserves selectedFileId when navigateToTarget targets an external package", () => {
+    const graph = {
+      schemaVersion: 1,
+      repository: {
+        id: "repo:test/ext",
+        owner: "test",
+        name: "ext",
+        fullName: "test/ext",
+        defaultBranch: "main",
+        commitSha: "sha-ext",
+        analyzedAt: new Date().toISOString(),
+        totalFiles: 1,
+        totalSymbols: 0,
+        languages: { typescript: 1 },
+        schemaVersion: 1,
+      },
+      directories: {},
+      files: {
+        "file:src/app.ts": {
+          id: "file:src/app.ts",
+          path: "src/app.ts",
+          name: "app.ts",
+          extension: ".ts",
+          language: "typescript",
+          sizeBytes: 100,
+          lineCount: 10,
+          directoryId: "dir:src",
+          symbolIds: [],
+          importIds: [],
+          exportIds: [],
+        },
+      },
+      symbols: {},
+      externalModules: {
+        "ext:react": {
+          id: "ext:react",
+          name: "react",
+          packageName: "react",
+        },
+      },
+      edges: {},
+    } as unknown as CodebaseGraph;
+
+    useGraphStore.getState().setGraph(graph);
+    useGraphStore.setState({
+      hideExternal: true,
+      searchQuery: "app",
+      selectedFileId: "file:src/app.ts",
+      selectedNodeId: "file:src/app.ts",
     });
 
-    it("resets video state to defaults on store reset", () => {
-      useGraphStore.getState().setVideoCueHighlight({
-        nodeIds: ["node-1"],
-        edgeIds: ["edge-1"],
-        focalNodeId: "node-1",
-      });
-      useGraphStore.getState().setVideoAutoPan(false);
-
-      useGraphStore.getState().reset();
-      const state = useGraphStore.getState();
-      expect(state.highlightSource).toBeNull();
-      expect(state.highlightedNodeIds).toEqual([]);
-      expect(state.videoFocalNodeId).toBeNull();
-      expect(state.isVideoAutoPanEnabled).toBe(true);
+    useGraphStore.getState().navigateToTarget({
+      fileId: "ext:react",
+      line: 1,
+      source: "search",
+      timestamp: Date.now(),
     });
+
+    const state = useGraphStore.getState();
+    expect(state.hideExternal).toBe(false);
+    expect(state.searchQuery).toBe("");
+    expect(state.selectedNodeId).toBe("ext:react");
+    expect(state.selectedFileId).toBe("file:src/app.ts");
+  });
+
+  it("preserves searchQuery when navigateToTarget matches the active search or comes from editor", () => {
+    const graph = {
+      schemaVersion: 1,
+      repository: {
+        id: "repo:test/search-preserve",
+        owner: "test",
+        name: "search-preserve",
+        fullName: "test/search-preserve",
+        defaultBranch: "main",
+        commitSha: "sha-sp",
+        analyzedAt: new Date().toISOString(),
+        totalFiles: 2,
+        totalSymbols: 0,
+        languages: { typescript: 2 },
+        schemaVersion: 1,
+      },
+      directories: {},
+      files: {
+        "file:src/card.tsx": {
+          id: "file:src/card.tsx",
+          path: "src/card.tsx",
+          name: "card.tsx",
+          extension: ".tsx",
+          language: "typescript",
+          sizeBytes: 100,
+          lineCount: 10,
+          directoryId: "dir:src",
+          symbolIds: [],
+          importIds: [],
+          exportIds: [],
+        },
+        "file:src/other.ts": {
+          id: "file:src/other.ts",
+          path: "src/other.ts",
+          name: "other.ts",
+          extension: ".ts",
+          language: "typescript",
+          sizeBytes: 100,
+          lineCount: 10,
+          directoryId: "dir:src",
+          symbolIds: [],
+          importIds: [],
+          exportIds: [],
+        },
+      },
+      symbols: {},
+      externalModules: {},
+      edges: {},
+    } as unknown as CodebaseGraph;
+
+    useGraphStore.getState().setGraph(graph);
+    useGraphStore.setState({ searchQuery: "card" });
+
+    // Programmatic navigation to a matching file keeps searchQuery
+    useGraphStore.getState().navigateToTarget({
+      fileId: "file:src/card.tsx",
+      source: "search",
+      timestamp: Date.now(),
+    });
+    expect(useGraphStore.getState().searchQuery).toBe("card");
+
+    // Editor navigation to a non-matching file also keeps searchQuery
+    useGraphStore.setState({ lockedUntil: 0 });
+    useGraphStore.getState().navigateToTarget({
+      fileId: "file:src/other.ts",
+      line: 2,
+      source: "editor",
+      timestamp: Date.now(),
+    });
+    expect(useGraphStore.getState().searchQuery).toBe("card");
   });
 });

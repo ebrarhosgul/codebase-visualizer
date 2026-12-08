@@ -1,7 +1,7 @@
 import React from "react";
 import { describe, it, expect, beforeEach } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
-import type { NodeProps } from "@xyflow/react";
+import { ReactFlowProvider, type NodeProps } from "@xyflow/react";
 import { FolderGroupNode } from "../folder-group-node";
 import { useGraphStore } from "@/stores/graph-store";
 
@@ -31,14 +31,22 @@ describe("FolderGroupNode Component", () => {
   };
 
   it("renders folder label and file count badge (AC-4)", () => {
-    render(<FolderGroupNode {...mockProps} />);
+    render(
+      <ReactFlowProvider>
+        <FolderGroupNode {...mockProps} />
+      </ReactFlowProvider>,
+    );
 
     expect(screen.getByText("src/components")).toBeInTheDocument();
     expect(screen.getByText("3 files")).toBeInTheDocument();
   });
 
   it("triggers toggleFolderCollapse when chevron button is clicked (AC-5)", () => {
-    render(<FolderGroupNode {...mockProps} />);
+    render(
+      <ReactFlowProvider>
+        <FolderGroupNode {...mockProps} />
+      </ReactFlowProvider>,
+    );
 
     const chevronBtn = screen.getByTestId("folder-collapse-src/components");
     fireEvent.click(chevronBtn);
@@ -49,7 +57,11 @@ describe("FolderGroupNode Component", () => {
   });
 
   it("triggers toggleFolderCollapse on header double click (AC-5)", () => {
-    render(<FolderGroupNode {...mockProps} />);
+    render(
+      <ReactFlowProvider>
+        <FolderGroupNode {...mockProps} />
+      </ReactFlowProvider>,
+    );
 
     const header = screen.getByTitle(
       "Double click or click chevron to collapse folder",
@@ -70,14 +82,22 @@ describe("FolderGroupNode Component", () => {
       },
     };
 
-    render(<FolderGroupNode {...activeProps} />);
+    render(
+      <ReactFlowProvider>
+        <FolderGroupNode {...activeProps} />
+      </ReactFlowProvider>,
+    );
 
     const container = screen.getByTestId("folder-group-src/components");
     expect(container.className).toContain("border-2");
   });
 
   it("provides accessible label on collapse trigger button (AC-5, a11y)", () => {
-    render(<FolderGroupNode {...mockProps} />);
+    render(
+      <ReactFlowProvider>
+        <FolderGroupNode {...mockProps} />
+      </ReactFlowProvider>,
+    );
 
     expect(
       screen.getByRole("button", { name: "Collapse src/components folder" }),

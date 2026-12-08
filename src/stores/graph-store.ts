@@ -1,3 +1,4 @@
+import { isSupportFile } from "@/graph/filtering";
 import { create } from "zustand";
 import {
   type Repository,
@@ -64,16 +65,17 @@ export interface GraphFilterState {
   readonly collapsedFolderIds: readonly string[];
   readonly searchQuery: string;
   readonly hideExternal: boolean;
+  readonly hideSupport?: boolean;
 }
 
 export interface ActiveTraceState {
   readonly activeTrace: PathTrace | null;
   readonly activeStepIndex: number | null;
+  readonly isPathIsolated: boolean;
+  readonly pathActivationSequence: number;
   readonly highlightedNodeIds: readonly string[];
   readonly highlightedEdgeIds: readonly string[];
-  readonly highlightSource: "trace" | "answer" | "video" | null;
-  readonly videoFocalNodeId: string | null;
-  readonly isVideoAutoPanEnabled: boolean;
+  readonly highlightSource: "trace" | "answer" | null;
   readonly visibleFileIds: readonly string[];
 }
 
@@ -132,19 +134,15 @@ export interface GraphStoreActions {
   readonly collapseAllFolders: () => void;
   readonly expandAllFolders: () => void;
   readonly setSearchQuery: (query: string) => void;
+  readonly toggleHideSupport: () => void;
   readonly toggleHideExternal: () => void;
   readonly resetAllFilters: () => void;
   readonly revealNode: (nodeId: string, source?: NavigationSource) => void;
   readonly setActiveTrace: (trace: PathTrace | null) => void;
   readonly focusTraceStep: (stepIndex: number | null) => void;
+  readonly setPathIsolated: (isolated: boolean) => void;
   readonly clearTrace: () => void;
   readonly setAnswerHighlight: (nodeIds: readonly string[]) => void;
-  readonly setVideoCueHighlight: (payload: {
-    readonly nodeIds: readonly string[];
-    readonly edgeIds: readonly string[];
-    readonly focalNodeId: string | null;
-  }) => void;
-  readonly setVideoAutoPan: (enabled: boolean) => void;
   readonly setVisibleFileIds: (ids: readonly string[]) => void;
   readonly setLayoutCalculationState: (
     isCalculating: boolean,
@@ -154,6 +152,14 @@ export interface GraphStoreActions {
 }
 
 export type GraphStore = GraphStoreState & GraphStoreActions;
+
+const initialVisibility = { hideSupport: true, hideExternal: true } as const;
+
+function visibilityOnLoad(previous: CodebaseGraph | null, next: CodebaseGraph) {
+  return previous?.repository.id === next.repository.id
+    ? {}
+    : initialVisibility;
+}
 
 const initialState: GraphStoreState = {
   repository: null,
@@ -174,14 +180,14 @@ const initialState: GraphStoreState = {
   selectedLayers: Object.freeze([]),
   collapsedFolderIds: Object.freeze([]),
   searchQuery: "",
-  hideExternal: false,
+  ...initialVisibility,
   activeTrace: null,
   activeStepIndex: null,
+  isPathIsolated: false,
+  pathActivationSequence: 0,
   highlightedNodeIds: Object.freeze([]),
   highlightedEdgeIds: Object.freeze([]),
   highlightSource: null,
-  videoFocalNodeId: null,
-  isVideoAutoPanEnabled: true,
   visibleFileIds: Object.freeze([]),
   isCacheHit: false,
   offlineFallback: false,
@@ -298,6 +304,7 @@ export const useGraphStore = create<GraphStore>((set, get) => ({
             ingestionPhase: "complete",
             repository: localCachedRecord.graph.repository,
             graph: localCachedRecord.graph,
+            ...visibilityOnLoad(get().graph, localCachedRecord.graph),
             fileSources: Object.freeze(localCachedRecord.fileSources),
             isCacheHit: true,
             offlineFallback: true,
@@ -392,6 +399,7 @@ export const useGraphStore = create<GraphStore>((set, get) => ({
                   ingestionPhase: "complete",
                   repository: recordToHydrate.graph.repository,
                   graph: recordToHydrate.graph,
+                  ...visibilityOnLoad(get().graph, recordToHydrate.graph),
                   fileSources: Object.freeze(recordToHydrate.fileSources),
                   isCacheHit: true,
                   offlineFallback: false,
@@ -425,6 +433,7 @@ export const useGraphStore = create<GraphStore>((set, get) => ({
                 ingestionPhase: "complete",
                 repository: resultRepo,
                 graph: resultGraph,
+                ...visibilityOnLoad(get().graph, resultGraph),
                 fileSources: Object.freeze(resultFileSources),
                 isCacheHit: false,
                 offlineFallback: false,
@@ -477,6 +486,7 @@ export const useGraphStore = create<GraphStore>((set, get) => ({
           ingestionPhase: "complete",
           repository: localCachedRecord.graph.repository,
           graph: localCachedRecord.graph,
+          ...visibilityOnLoad(get().graph, localCachedRecord.graph),
           fileSources: Object.freeze(localCachedRecord.fileSources),
           isCacheHit: true,
           offlineFallback: true,
@@ -613,14 +623,9 @@ export const useGraphStore = create<GraphStore>((set, get) => ({
     nodeId: string | null,
     source: NavigationSource = "canvas",
   ): void => {
-    if (
-      get().highlightSource === "answer" ||
-      get().highlightSource === "video"
-    ) {
+    if (get().highlightSource === "answer") {
       set({
         highlightedNodeIds: Object.freeze([]),
-        highlightedEdgeIds: Object.freeze([]),
-        videoFocalNodeId: null,
         highlightSource: null,
       });
     }
@@ -673,7 +678,16 @@ export const useGraphStore = create<GraphStore>((set, get) => ({
       return;
     }
 
-    // Directory or external module
+    // External module: select node without altering active source navigation
+    if (
+      nodeId.startsWith("ext:") ||
+      Boolean(get().graph?.externalModules[nodeId])
+    ) {
+      set({ selectedNodeId: nodeId });
+      return;
+    }
+
+    // Directory
     set({ selectedNodeId: nodeId, selectedFileId: null, activeTarget: null });
   },
 
@@ -687,6 +701,7 @@ export const useGraphStore = create<GraphStore>((set, get) => ({
   ): void => {
     set({
       graph,
+      ...visibilityOnLoad(get().graph, graph),
       repository: graph.repository,
       fileSources: Object.freeze(fileSources),
       ingestionPhase: "complete",
@@ -694,24 +709,19 @@ export const useGraphStore = create<GraphStore>((set, get) => ({
       ingestionError: null,
       activeTrace: null,
       activeStepIndex: null,
+      isPathIsolated: false,
       highlightedNodeIds: Object.freeze([]),
       highlightedEdgeIds: Object.freeze([]),
       highlightSource: null,
-      videoFocalNodeId: null,
       visibleFileIds: Object.freeze([]),
     });
     get().flushPendingDeepLink();
   },
 
   navigateToTarget: (target: NavigationTarget): void => {
-    if (
-      get().highlightSource === "answer" ||
-      get().highlightSource === "video"
-    ) {
+    if (get().highlightSource === "answer") {
       set({
         highlightedNodeIds: Object.freeze([]),
-        highlightedEdgeIds: Object.freeze([]),
-        videoFocalNodeId: null,
         highlightSource: null,
       });
     }
@@ -734,9 +744,53 @@ export const useGraphStore = create<GraphStore>((set, get) => ({
       }
     }
 
+    const graph = state.graph;
+    if (state.isPathIsolated && state.activeTrace) {
+      const steps = state.activeTrace.stepNodeIds;
+      const current = state.activeStepIndex;
+      const currentId = current !== null ? (steps[current] ?? "") : "";
+      let index = -1;
+      if (target.symbolId) {
+        const exactSymbol = (id: string) => id === target.symbolId;
+        if (current !== null && exactSymbol(currentId)) {
+          index = current;
+        } else {
+          const exactIdx = steps.findIndex(exactSymbol);
+          if (exactIdx >= 0) {
+            index = exactIdx;
+          } else if (current !== null && currentId === target.fileId) {
+            index = current;
+          } else {
+            index = steps.findIndex((id) => id === target.fileId);
+          }
+        }
+      } else {
+        const matches = (id: string) =>
+          id === target.fileId || graph?.symbols[id]?.fileId === target.fileId;
+        index =
+          current !== null && matches(currentId)
+            ? current
+            : steps.findIndex(matches);
+      }
+      if (index >= 0) {
+        set({
+          activeStepIndex: index,
+          activeTarget: target,
+          selectedFileId: target.fileId,
+          selectedNodeId: target.symbolId ?? target.fileId,
+          lockedUntil:
+            target.source === "editor" ? state.lockedUntil : now + 300,
+          lastProgrammaticTarget:
+            target.source !== "editor" && target.line != null
+              ? { fileId: target.fileId, line: target.line }
+              : null,
+        });
+        return;
+      }
+      set({ isPathIsolated: false });
+    }
     let nextCollapsedFolders = state.collapsedFolderIds;
     let nextSelectedLayers = state.selectedLayers;
-    const graph = state.graph;
     const file = graph?.files[target.fileId];
     if (file) {
       const parts = file.path.split("/");
@@ -766,6 +820,11 @@ export const useGraphStore = create<GraphStore>((set, get) => ({
       }
     }
 
+    const isExternalTarget =
+      Boolean(graph?.externalModules[target.fileId]) ||
+      target.fileId.startsWith("ext:");
+    const externalModule = graph?.externalModules[target.fileId];
+
     const isProgrammatic = target.source !== "editor";
     const newLock = isProgrammatic ? now + 300 : state.lockedUntil;
     const newProgrammaticTarget =
@@ -773,14 +832,45 @@ export const useGraphStore = create<GraphStore>((set, get) => ({
         ? { fileId: target.fileId, line: target.line }
         : null;
 
+    let nextSearchQuery = state.searchQuery;
+    if (isProgrammatic && state.searchQuery.trim().length > 0) {
+      const searchTokens = state.searchQuery
+        .trim()
+        .toLowerCase()
+        .split(/\s+/)
+        .filter(Boolean);
+      const targetSymbol = target.symbolId
+        ? graph?.symbols[target.symbolId]
+        : undefined;
+      const haystack = [
+        file?.name,
+        file?.path,
+        externalModule?.name,
+        targetSymbol?.name,
+        target.fileId,
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      const matchesSearch = searchTokens.every((token) =>
+        haystack.includes(token),
+      );
+      if (!matchesSearch) {
+        nextSearchQuery = "";
+      }
+    }
+
     set({
       activeTarget: target,
-      selectedFileId: target.fileId,
+      selectedFileId: isExternalTarget ? state.selectedFileId : target.fileId,
       selectedNodeId: target.symbolId ?? target.fileId,
       lockedUntil: newLock,
       lastProgrammaticTarget: newProgrammaticTarget,
       collapsedFolderIds: nextCollapsedFolders,
       selectedLayers: nextSelectedLayers,
+      hideExternal: isExternalTarget ? false : state.hideExternal,
+      hideSupport: file && isSupportFile(file.path) ? false : state.hideSupport,
+      searchQuery: nextSearchQuery,
     });
   },
 
@@ -998,6 +1088,9 @@ export const useGraphStore = create<GraphStore>((set, get) => ({
     set({ searchQuery: query });
   },
 
+  toggleHideSupport: () =>
+    set((state) => ({ hideSupport: !state.hideSupport })),
+
   toggleHideExternal: (): void => {
     set({ hideExternal: !get().hideExternal });
   },
@@ -1008,12 +1101,30 @@ export const useGraphStore = create<GraphStore>((set, get) => ({
       collapsedFolderIds: Object.freeze([]),
       searchQuery: "",
       hideExternal: false,
+      hideSupport: false,
     });
   },
 
   revealNode: (nodeId: string, source: NavigationSource = "tree"): void => {
     const state = get();
     const graph = state.graph;
+    if (state.isPathIsolated && state.activeTrace) {
+      const matches = (id: string) =>
+        id === nodeId ||
+        (graph?.files[nodeId] && graph.symbols[id]?.fileId === nodeId);
+      const current = state.activeStepIndex;
+      const index =
+        current !== null &&
+        matches(state.activeTrace.stepNodeIds[current] ?? "")
+          ? current
+          : state.activeTrace.stepNodeIds.findIndex(matches);
+      if (index >= 0) {
+        set({ activeStepIndex: index });
+        get().selectNode(nodeId, source);
+        return;
+      }
+      set({ isPathIsolated: false });
+    }
     let targetLayer: ArchitecturalLayerId | null = null;
     let filePath: string | null = null;
 
@@ -1061,6 +1172,8 @@ export const useGraphStore = create<GraphStore>((set, get) => ({
     set({
       selectedLayers: nextSelectedLayers,
       collapsedFolderIds: nextCollapsedFolders,
+      hideSupport:
+        filePath && isSupportFile(filePath) ? false : state.hideSupport,
       hideExternal: nodeId.startsWith("ext:") ? false : state.hideExternal,
       searchQuery: "",
     });
@@ -1073,22 +1186,27 @@ export const useGraphStore = create<GraphStore>((set, get) => ({
       set({
         activeTrace: null,
         activeStepIndex: null,
+        isPathIsolated: false,
+        pathActivationSequence: get().pathActivationSequence + 1,
         highlightedNodeIds: Object.freeze([]),
         highlightedEdgeIds: Object.freeze([]),
         highlightSource: null,
-        videoFocalNodeId: null,
       });
       return;
     }
     set({
       activeTrace: trace,
+      pathActivationSequence: get().pathActivationSequence + 1,
       activeStepIndex: null,
+      isPathIsolated: false,
       highlightedNodeIds: trace.stepNodeIds,
       highlightedEdgeIds: trace.stepEdgeIds,
       highlightSource: "trace",
-      videoFocalNodeId: null,
     });
   },
+
+  setPathIsolated: (isolated: boolean): void =>
+    set({ isPathIsolated: isolated }),
 
   focusTraceStep: (stepIndex: number | null): void => {
     const { activeTrace } = get();
@@ -1101,21 +1219,17 @@ export const useGraphStore = create<GraphStore>((set, get) => ({
       set({ activeStepIndex: null });
       return;
     }
-    const targetNodeId = activeTrace.stepNodeIds[stepIndex];
     set({ activeStepIndex: stepIndex });
-    if (targetNodeId) {
-      get().revealNode(targetNodeId);
-    }
   },
 
   clearTrace: (): void => {
     set({
       activeTrace: null,
       activeStepIndex: null,
+      isPathIsolated: false,
       highlightedNodeIds: Object.freeze([]),
       highlightedEdgeIds: Object.freeze([]),
       highlightSource: null,
-      videoFocalNodeId: null,
     });
   },
 
@@ -1125,28 +1239,9 @@ export const useGraphStore = create<GraphStore>((set, get) => ({
       highlightSource: "answer",
       activeTrace: null,
       activeStepIndex: null,
+      isPathIsolated: false,
       highlightedEdgeIds: Object.freeze([]),
-      videoFocalNodeId: null,
     });
-  },
-
-  setVideoCueHighlight: (payload: {
-    readonly nodeIds: readonly string[];
-    readonly edgeIds: readonly string[];
-    readonly focalNodeId: string | null;
-  }): void => {
-    set({
-      activeTrace: null,
-      activeStepIndex: null,
-      highlightedNodeIds: Object.freeze([...payload.nodeIds]),
-      highlightedEdgeIds: Object.freeze([...payload.edgeIds]),
-      videoFocalNodeId: payload.focalNodeId,
-      highlightSource: "video",
-    });
-  },
-
-  setVideoAutoPan: (enabled: boolean): void => {
-    set({ isVideoAutoPanEnabled: enabled });
   },
 
   setVisibleFileIds: (ids: readonly string[]): void => {

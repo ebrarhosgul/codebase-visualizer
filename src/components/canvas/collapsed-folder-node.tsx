@@ -1,5 +1,6 @@
 "use client";
 
+import { layerAccent } from "./layer-accent";
 import React from "react";
 import { Handle, Position, type NodeProps } from "@xyflow/react";
 import {
@@ -8,6 +9,7 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
 } from "lucide-react";
+import { VerticalFolderHandles } from "./folder-group-node";
 import { Badge } from "@/components/ui/badge";
 import { useGraphStore } from "@/stores/graph-store";
 import { getLayerDefinition } from "@/graph/layers";
@@ -62,13 +64,14 @@ export const CollapsedFolderNode = React.memo(function CollapsedFolderNode({
 
   return (
     <div
+      style={layerAccent(dominantLayerId)}
       onClick={handleClick}
       onDoubleClick={handleExpand}
       className={cn(
         "group relative w-[260px] rounded-lg border p-3 select-none cursor-pointer transition-colors duration-150",
-        "bg-surface-card shadow-xs",
+        "bg-surface-card",
         selected
-          ? "border-[var(--accent-primary)] ring-1 ring-[var(--accent-primary)]/50"
+          ? "border-accent-border outline-2 outline-accent-border outline-offset-2"
           : "border-border-default hover:border-border-strong",
       )}
       data-testid={`collapsed-folder-${label}`}
@@ -84,7 +87,7 @@ export const CollapsedFolderNode = React.memo(function CollapsedFolderNode({
 
       <div className="flex items-center justify-between gap-2 border-b border-border-subtle pb-2 mb-2">
         <div className="flex items-center gap-1.5 min-w-0">
-          <div className="p-1 rounded-sm bg-surface-panel-secondary border border-border-default shrink-0 text-text-secondary">
+          <div className="shrink-0 text-text-secondary">
             <Folder className="w-3.5 h-3.5" />
           </div>
           <span
@@ -110,17 +113,17 @@ export const CollapsedFolderNode = React.memo(function CollapsedFolderNode({
         <div className="flex items-center gap-1.5">
           <Badge
             variant="default"
-            className="text-[9px] font-mono px-1.5 py-0.2 border border-border-strong bg-surface-hover text-text-secondary"
+            className="text-xs font-mono px-1.5 py-0.2 border border-border-strong bg-surface-hover text-text-secondary"
           >
             {layerDef.label}
           </Badge>
-          <span className="text-[10px] font-mono text-text-secondary">
+          <span className="text-xs font-mono text-text-secondary">
             {fileCount} {fileCount === 1 ? "file" : "files"}
           </span>
         </div>
 
         {/* Aggregated external dependencies counters */}
-        <div className="flex items-center gap-2 text-[10px] font-mono text-text-secondary">
+        <div className="flex items-center gap-2 text-xs font-mono text-text-secondary">
           {externalImportCount > 0 && (
             <span
               className="flex items-center gap-0.5 text-text-secondary"
@@ -146,6 +149,19 @@ export const CollapsedFolderNode = React.memo(function CollapsedFolderNode({
         type="source"
         position={Position.Right}
         className="w-2 h-2 !bg-text-secondary border border-surface-card rounded-full -right-[4px] !opacity-0 group-hover:!opacity-100 transition-opacity"
+      />
+      <VerticalFolderHandles />
+      <Handle
+        id="overview-reverse"
+        type="source"
+        position={Position.Left}
+        className="!top-[65%] !opacity-0 !pointer-events-none"
+      />
+      <Handle
+        id="overview-reverse"
+        type="target"
+        position={Position.Right}
+        className="!top-[65%] !opacity-0 !pointer-events-none"
       />
     </div>
   );

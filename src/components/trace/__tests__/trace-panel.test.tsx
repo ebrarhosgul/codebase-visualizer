@@ -81,9 +81,9 @@ describe("TracePanel", () => {
   it("renders panel header, demo badge, and suggested prompt pills", () => {
     render(<TracePanel />);
 
-    expect(screen.getByText("Semantic Trace")).toBeInTheDocument();
+    expect(screen.getByText("Assistant")).toBeInTheDocument();
     expect(screen.getByText("Demo Mode")).toBeInTheDocument();
-    expect(screen.getByText("Suggested Prompts")).toBeInTheDocument();
+    expect(screen.getByText("Try asking")).toBeInTheDocument();
     expect(
       screen.getByText("Architecture & layer breakdown"),
     ).toBeInTheDocument();
@@ -212,7 +212,7 @@ describe("TracePanel", () => {
     fireEvent.click(stepButton);
 
     expect(useGraphStore.getState().activeStepIndex).toBe(1);
-    expect(useGraphStore.getState().selectedNodeId).toBe("file:src/api.ts");
+    expect(useGraphStore.getState().selectedNodeId).toBeNull();
   });
 
   it("renders FallbackNoticeCard and preserves partial streamed text on error", () => {
@@ -302,7 +302,7 @@ describe("TracePanel", () => {
     });
     fireEvent.click(openKeysBtn);
 
-    expect(screen.getByText("Bring Your Own Key (BYOK)")).toBeInTheDocument();
+    expect(screen.getByText("Connect an AI provider")).toBeInTheDocument();
   });
 
   it("initializes in BYOK mode when /api/ai/keys returns stored provider on mount (covers: AC-3)", async () => {
@@ -540,7 +540,7 @@ describe("TracePanel", () => {
     fireEvent.click(clearButton);
 
     expect(screen.queryByText("Hello")).not.toBeInTheDocument();
-    expect(screen.getByText("Ask Architectural Questions")).toBeInTheDocument();
+    expect(screen.getByText("Get to know this codebase")).toBeInTheDocument();
   });
 
   it("renders structured markdown formatting in assistant messages", () => {
@@ -586,7 +586,7 @@ export function useTelemetry() { return {}; }
     ).toBeInTheDocument();
 
     // Renders assistant message header and copy response button
-    expect(screen.getByText("Semantic Assistant")).toBeInTheDocument();
+    expect(screen.getByText("Codebase assistant")).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: /copy response/i }),
     ).toBeInTheDocument();
@@ -917,9 +917,7 @@ export function useTelemetry() { return {}; }
 
       expect(useGraphStore.getState().highlightSource).toBeNull();
       expect(useGraphStore.getState().highlightedNodeIds).toEqual([]);
-      expect(
-        screen.getByText("Ask Architectural Questions"),
-      ).toBeInTheDocument();
+      expect(screen.getByText("Get to know this codebase")).toBeInTheDocument();
     });
 
     it("clears a previous answer highlight when a new query starts (covers: AC-6, AC-12)", async () => {
@@ -990,7 +988,7 @@ export function useTelemetry() { return {}; }
 
       fireEvent.click(screen.getByRole("button", { name: "Add your own key" }));
 
-      expect(screen.getByText("Bring Your Own Key (BYOK)")).toBeInTheDocument();
+      expect(screen.getByText("Connect an AI provider")).toBeInTheDocument();
     });
 
     it("keeps all three prompt chips disabled when no graph is loaded (covers: AC-10)", () => {
@@ -1315,120 +1313,11 @@ export function useTelemetry() { return {}; }
         expect(screen.queryByTitle("Stop response")).not.toBeInTheDocument();
       });
 
-      expect(
-        screen.getByText("Ask Architectural Questions"),
-      ).toBeInTheDocument();
+      expect(screen.getByText("Get to know this codebase")).toBeInTheDocument();
       const otherThread = JSON.parse(
         sessionStorage.getItem("cv:thread:other/lib") ?? "[]",
       ) as unknown[];
       expect(otherThread).toEqual([]);
-    });
-  });
-
-  describe("Video walkthrough integration (AC-2, AC-3, AC-12)", () => {
-    it("prevents enabling video walkthrough mode when Scrimba key is missing and opens key settings modal", () => {
-      global.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: async () => ({ hasKey: false, hasVideoKey: false }),
-      } as unknown as Response);
-
-      render(<TracePanel />);
-
-      const toggle = screen.getByTestId("video-walkthrough-toggle");
-      expect(toggle.getAttribute("data-active")).toBe("false");
-
-      fireEvent.click(toggle);
-
-      // Mode must not be enabled when Scrimba key is missing
-      expect(toggle.getAttribute("data-active")).toBe("false");
-      expect(toggle.getAttribute("aria-pressed")).toBe("false");
-      expect(
-        screen.queryByText("Video walkthrough enabled"),
-      ).not.toBeInTheDocument();
-
-      // Key settings modal must open with Scrimba selected
-      expect(screen.getByText("Bring Your Own Key (BYOK)")).toBeInTheDocument();
-      expect(
-        screen.getByPlaceholderText(/enter your scrimba api key/i),
-      ).toBeInTheDocument();
-    });
-
-    it("toggles video walkthrough generation mode via the input bar toggle button when Scrimba key is configured (AC-2)", async () => {
-      global.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: async () => ({
-          hasKey: false,
-          hasVideoKey: true,
-          videoProvider: "scrimba",
-        }),
-      } as unknown as Response);
-
-      render(<TracePanel />);
-
-      const toggle = screen.getByTestId("video-walkthrough-toggle");
-      await waitFor(() => {
-        expect(global.fetch).toHaveBeenCalledWith("/api/ai/keys");
-      });
-
-      expect(toggle).toBeInTheDocument();
-      expect(toggle.getAttribute("data-active")).toBe("false");
-      expect(toggle.getAttribute("aria-pressed")).toBe("false");
-      expect(toggle.getAttribute("aria-label")).toBe(
-        "Enable video walkthrough",
-      );
-      expect(toggle.getAttribute("title")).toBe("Enable video walkthrough");
-      expect(toggle.querySelector("svg.lucide-video-off")).toBeInTheDocument();
-      expect(screen.getByText("Enable video walkthrough")).toBeInTheDocument();
-      expect(
-        screen.queryByText("Video walkthrough enabled"),
-      ).not.toBeInTheDocument();
-
-      fireEvent.click(toggle);
-      expect(toggle.getAttribute("data-active")).toBe("true");
-      expect(toggle.getAttribute("aria-pressed")).toBe("true");
-      expect(toggle.getAttribute("aria-label")).toBe(
-        "Video walkthrough enabled",
-      );
-      expect(toggle.getAttribute("title")).toBe(
-        "Video walkthrough enabled (click to disable)",
-      );
-      expect(toggle.querySelector("svg.lucide-video")).toBeInTheDocument();
-      expect(screen.getByText("Video walkthrough enabled")).toBeInTheDocument();
-      expect(
-        screen.queryByText("Enable video walkthrough"),
-      ).not.toBeInTheDocument();
-      expect(toggle.className).toContain("bg-accent-subtle");
-      expect(toggle.className).toContain("border-accent-border");
-
-      fireEvent.click(toggle);
-      expect(toggle.getAttribute("data-active")).toBe("false");
-      expect(toggle.getAttribute("aria-pressed")).toBe("false");
-      expect(toggle.getAttribute("aria-label")).toBe(
-        "Enable video walkthrough",
-      );
-      expect(toggle.querySelector("svg.lucide-video-off")).toBeInTheDocument();
-      expect(screen.getByText("Enable video walkthrough")).toBeInTheDocument();
-    });
-
-    it("displays Clear Glow action when video highlights are active and clears them on click (AC-12)", () => {
-      act(() => {
-        useGraphStore.getState().setVideoCueHighlight({
-          nodeIds: ["file:src/index.ts"],
-          edgeIds: [],
-          focalNodeId: "file:src/index.ts",
-        });
-      });
-
-      render(<TracePanel />);
-
-      const clearGlowBtn = screen.getByRole("button", { name: /clear glow/i });
-      expect(clearGlowBtn).toBeInTheDocument();
-
-      fireEvent.click(clearGlowBtn);
-      expect(useGraphStore.getState().highlightSource).toBeNull();
-      expect(useGraphStore.getState().highlightedNodeIds).toEqual([]);
     });
   });
 
@@ -1440,7 +1329,6 @@ export function useTelemetry() { return {}; }
         json: async () => ({
           hasKey: false,
           configuredProviders: [],
-          hasVideoKey: false,
         }),
       } as unknown as Response);
 
@@ -1456,7 +1344,7 @@ export function useTelemetry() { return {}; }
       expect(screen.queryByText("GEMINI")).not.toBeInTheDocument();
 
       // Must immediately open KeySettingsDialog
-      expect(screen.getByText("Bring Your Own Key (BYOK)")).toBeInTheDocument();
+      expect(screen.getByText("Connect an AI provider")).toBeInTheDocument();
     });
 
     it("renders interactive multi-model dropdown selector and switches active model for queries", async () => {
@@ -1469,7 +1357,6 @@ export function useTelemetry() { return {}; }
               hasKey: true,
               provider: "gemini",
               configuredProviders: ["gemini", "openai", "claude"],
-              hasVideoKey: false,
             }),
           } as unknown as Response);
         }

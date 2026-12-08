@@ -213,4 +213,127 @@ describe("NodeInspector Component", () => {
 
     expect(useGraphStore.getState().selectedLayers).toEqual([]);
   });
+
+  it("marks a test file as hidden on canvas when hideSupport is enabled", () => {
+    const graphWithTestFile: CodebaseGraph = {
+      ...mockGraph,
+      files: {
+        ...mockGraph.files,
+        "file:src/components/button.test.tsx": {
+          id: "file:src/components/button.test.tsx",
+          path: "src/components/button.test.tsx",
+          name: "button.test.tsx",
+          extension: ".tsx",
+          language: "typescript",
+          sizeBytes: 400,
+          lineCount: 20,
+          directoryId: "dir:src/components",
+          symbolIds: [],
+          importIds: [],
+          exportIds: [],
+        } as unknown as FileNode,
+      },
+    };
+
+    useGraphStore.getState().setGraph(graphWithTestFile);
+    useGraphStore.setState({ hideSupport: true });
+    useGraphStore.getState().selectNode("file:src/components/button.test.tsx");
+
+    render(<NodeInspector />);
+
+    expect(
+      screen.getByRole("button", { name: /Reset filters/i }),
+    ).toBeInTheDocument();
+  });
+
+  it("reveals hidden external packages when clicked in Outgoing Dependencies", () => {
+    const graphWithExternal: CodebaseGraph = {
+      ...mockGraph,
+      externalModules: {
+        "ext:react": {
+          id: "ext:react",
+          name: "react",
+          isExternal: true,
+        },
+      },
+      edges: {
+        ...mockGraph.edges,
+        "edge:ext": {
+          id: "edge:ext",
+          sourceId: "file:src/components/button.tsx",
+          targetId: "ext:react",
+          kind: "file_import",
+          weight: 1,
+          isExternal: true,
+        } as GraphEdge,
+      },
+    };
+
+    useGraphStore.getState().setGraph(graphWithExternal);
+    useGraphStore.setState({ hideExternal: true });
+    useGraphStore.getState().selectNode("file:src/components/button.tsx");
+
+    render(<NodeInspector />);
+
+    const outgoingChip = screen.getByTestId("outgoing-dep-0");
+    fireEvent.click(outgoingChip);
+
+    expect(useGraphStore.getState().hideExternal).toBe(false);
+    expect(useGraphStore.getState().activeTarget?.fileId).toBe("ext:react");
+    expect(useGraphStore.getState().selectedNodeId).toBe("ext:react");
+    expect(useGraphStore.getState().selectedFileId).toBe(
+      "file:src/components/button.tsx",
+    );
+  });
+
+  it("reveals a hidden support file when clicked in directory Contained Files list", () => {
+    const graphWithSupportFile: CodebaseGraph = {
+      ...mockGraph,
+      directories: {
+        "dir:src/components": {
+          id: "dir:src/components",
+          path: "src/components",
+          name: "components",
+          parentDirId: null,
+          childDirIds: [],
+          childFileIds: [
+            "file:src/components/button.tsx",
+            "file:src/components/button.test.tsx",
+          ],
+        } as DirectoryNode,
+      },
+      files: {
+        ...mockGraph.files,
+        "file:src/components/button.test.tsx": {
+          id: "file:src/components/button.test.tsx",
+          path: "src/components/button.test.tsx",
+          name: "button.test.tsx",
+          extension: ".tsx",
+          language: "typescript",
+          sizeBytes: 300,
+          lineCount: 15,
+          directoryId: "dir:src/components",
+          symbolIds: [],
+          importIds: [],
+          exportIds: [],
+        } as unknown as FileNode,
+      },
+    };
+
+    useGraphStore.getState().setGraph(graphWithSupportFile);
+    useGraphStore.setState({ hideSupport: true });
+    useGraphStore.getState().selectNode("folder-group:src/components");
+
+    render(<NodeInspector />);
+
+    const testFileButton = screen.getByRole("button", {
+      name: /button\.test\.tsx/i,
+    });
+    fireEvent.click(testFileButton);
+
+    expect(useGraphStore.getState().hideSupport).toBe(false);
+    expect(useGraphStore.getState().selectedNodeId).toBe(
+      "file:src/components/button.test.tsx",
+    );
+  });
 });

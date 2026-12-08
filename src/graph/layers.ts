@@ -60,7 +60,7 @@ export const ARCHITECTURAL_LAYERS: readonly ArchitecturalLayer[] =
       id: "api",
       label: "API & Server",
       color: "#f43f5e",
-      patterns: Object.freeze(["api", "server", "routes", "controllers"]),
+      patterns: Object.freeze(["api", "server", "controllers"]),
       rank: 6,
     }),
     Object.freeze({
@@ -74,7 +74,7 @@ export const ARCHITECTURAL_LAYERS: readonly ArchitecturalLayer[] =
       id: "app",
       label: "Application",
       color: "#6366f1",
-      patterns: Object.freeze(["app", "pages", "layouts"]),
+      patterns: Object.freeze(["app", "pages", "routes", "layouts"]),
       rank: 8,
     }),
     Object.freeze({
@@ -123,6 +123,9 @@ export function classifyLayerForPath(filePath: string): ArchitecturalLayerId {
   ) {
     return "api";
   }
+
+  if (segments.includes("routes") || segments.includes("pages")) return "app";
+  if (/^(main|app)\.[cm]?[jt]sx?$/.test(segments.at(-1) ?? "")) return "app";
 
   // Iterate layers by priority rank 1 through 8
   for (const layer of ARCHITECTURAL_LAYERS) {
