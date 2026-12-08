@@ -62,8 +62,56 @@ describe("RootLayout", () => {
     expect(markup).toContain("geist-sans-var geist-mono-var dark");
   });
 
-  it("exposes the page title and description", () => {
+  it("exposes complete canonical, Open Graph, Twitter, and author metadata", () => {
     expect(metadata.title).toBe("Codebase Visualizer");
     expect(metadata.description).toBeTruthy();
+    expect(metadata.metadataBase?.origin).toBe(
+      "https://codebase-visualizer-ebrar.vercel.app",
+    );
+    expect(metadata.alternates?.canonical).toBe("/");
+    expect(metadata.authors).toEqual([
+      {
+        name: "Ebrar Hosgul",
+        url: "https://codebase-visualizer-ebrar.vercel.app",
+      },
+    ]);
+    expect(metadata.creator).toBe("Ebrar Hosgul");
+    expect(metadata.keywords).toEqual(
+      expect.arrayContaining(["codebase visualizer", "dependency graph"]),
+    );
+    expect(metadata.openGraph).toMatchObject({
+      type: "website",
+      url: "/",
+      siteName: "Codebase Visualizer",
+      title: "Codebase Visualizer",
+    });
+    expect(metadata.twitter).toMatchObject({
+      card: "summary_large_image",
+      title: "Codebase Visualizer",
+    });
+  });
+
+  it("renders nonce-stamped JSON-LD with SoftwareApplication and FAQPage schemas", async () => {
+    headerValues.set("x-nonce", "jsonld-nonce");
+
+    const markup = await renderLayout();
+
+    expect(markup).toMatch(
+      /<script type="application\/ld\+json" nonce="jsonld-nonce">/,
+    );
+    const match =
+      /<script type="application\/ld\+json" nonce="jsonld-nonce">(.*?)<\/script>/.exec(
+        markup,
+      );
+    expect(match).not.toBeNull();
+    const parsed = JSON.parse(match![1]) as {
+      "@context": string;
+      "@graph": Array<{ "@type": string }>;
+    };
+    expect(parsed["@context"]).toBe("https://schema.org");
+    expect(parsed["@graph"].map((item) => item["@type"])).toEqual([
+      "SoftwareApplication",
+      "FAQPage",
+    ]);
   });
 });
