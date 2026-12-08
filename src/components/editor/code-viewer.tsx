@@ -6,7 +6,7 @@ import { FileCode, AlertTriangle, Code2, Share2, Check } from "lucide-react";
 import { useEffectiveTheme } from "@/hooks/use-effective-theme";
 import { Badge, Button } from "@/components/ui";
 import { useGraphStore, type NavigationTarget } from "@/stores/graph-store";
-import type { SymbolNode } from "@/entities";
+import { createSyntheticFileNode, type SymbolNode } from "@/entities";
 
 /**
  * Maps a file extension or path to Monaco Editor language identifier.
@@ -91,28 +91,7 @@ export function CodeViewer({ className }: CodeViewerProps): React.JSX.Element {
     (selectedFileId &&
     selectedFileId.startsWith("file:") &&
     typeof sourceCode === "string"
-      ? (() => {
-          const path = selectedFileId.slice("file:".length);
-          const lastSlash = path.lastIndexOf("/");
-          const name = lastSlash >= 0 ? path.slice(lastSlash + 1) : path;
-          const dotIdx = name.lastIndexOf(".");
-          const extension = dotIdx >= 0 ? name.slice(dotIdx) : "";
-          const dirPath = lastSlash >= 0 ? path.slice(0, lastSlash) : ".";
-          return {
-            id: selectedFileId,
-            path,
-            name,
-            extension,
-            language: getMonacoLanguage(path),
-            sizeBytes: new TextEncoder().encode(sourceCode).byteLength,
-            lineCount: sourceCode.split("\n").length,
-            directoryId: `dir:${dirPath}`,
-            symbolIds: [] as readonly string[],
-            importIds: [] as readonly string[],
-            exportIds: [] as readonly string[],
-            parseError: undefined,
-          };
-        })()
+      ? createSyntheticFileNode(selectedFileId, sourceCode)
       : null);
 
   // Programmatic reveal and pulse decoration when activeTarget updates (AC-2)

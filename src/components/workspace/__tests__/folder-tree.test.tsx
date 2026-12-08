@@ -254,4 +254,23 @@ describe("FolderTree component", () => {
     const readmeFile = screen.getByLabelText("README.md (Not allowed yet)");
     expect(readmeFile).toHaveTextContent(".md");
   });
+
+  it("displays and enables clicking non-code files in viewableFileIds even when showAllFiles is false", () => {
+    const onSelectFile = vi.fn();
+    render(
+      <FolderTree
+        files={sampleFiles}
+        selectedFileId={null}
+        onSelectFile={onSelectFile}
+        showAllFiles={false}
+        viewableFileIds={new Set(["file:package.json"])}
+      />,
+    );
+
+    const pkgItem = screen.getByRole("button", { name: "File package.json" });
+    expect(pkgItem).toBeInTheDocument();
+    fireEvent.click(pkgItem);
+    expect(onSelectFile).toHaveBeenCalledWith("file:package.json");
+    expect(screen.queryByText("README.md")).not.toBeInTheDocument();
+  });
 });

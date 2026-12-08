@@ -931,15 +931,19 @@ export const useGraphStore = create<GraphStore>((set, get) => ({
       return { success: true };
     }
 
-    const fileExists = Boolean(graph.files[pending.fileId]);
+    const { fileSources } = get();
     const altFileId = pending.fileId.startsWith("file:")
       ? pending.fileId
       : `file:${pending.fileId}`;
-    const resolvedFileId = fileExists
+    const resolvedFileId = graph.files[pending.fileId]
       ? pending.fileId
       : graph.files[altFileId]
         ? altFileId
-        : null;
+        : typeof fileSources[pending.fileId] === "string"
+          ? pending.fileId
+          : typeof fileSources[altFileId] === "string"
+            ? altFileId
+            : null;
 
     if (!resolvedFileId) {
       const reason = `File "${pending.fileId.replace(/^file:/, "")}" was not found in the parsed repository.`;

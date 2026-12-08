@@ -318,9 +318,19 @@ export async function POST(req: NextRequest): Promise<Response> {
             treeResult.error.code === "RATE_LIMITED" ||
             treeResult.error.code === "REPO_NOT_FOUND"
           ) {
+            const mappedError =
+              treeResult.error.code === "ABORTED" &&
+              timeoutController.signal.aborted &&
+              !req.signal.aborted
+                ? {
+                    code: "TIMEOUT" as const,
+                    message:
+                      "Repository analysis timed out after 30 seconds. Try a smaller repository or retry.",
+                  }
+                : treeResult.error;
             safeEnqueue({
               phase: "error",
-              error: treeResult.error,
+              error: mappedError,
             });
             safeClose();
             return;
@@ -422,9 +432,19 @@ export async function POST(req: NextRequest): Promise<Response> {
               if (canFallbackToTarball) {
                 usedTarballFallback = true;
               } else {
+                const mappedError =
+                  fetchResult.error.code === "ABORTED" &&
+                  timeoutController.signal.aborted &&
+                  !req.signal.aborted
+                    ? {
+                        code: "TIMEOUT" as const,
+                        message:
+                          "Repository analysis timed out after 30 seconds. Try a smaller repository or retry.",
+                      }
+                    : fetchResult.error;
                 safeEnqueue({
                   phase: "error",
-                  error: fetchResult.error,
+                  error: mappedError,
                 });
                 safeClose();
                 return;
@@ -434,7 +454,7 @@ export async function POST(req: NextRequest): Promise<Response> {
               extractionConfigFiles = fetchResult.data.configFiles;
               extractionTsconfigContent = mergeWorkspaceTsconfig(
                 extractionConfigFiles,
-                plan.primaryPackageKey ?? plan.sourceFiles[0]?.packageKey,
+                plan.primaryPackageKey,
               );
             }
           }

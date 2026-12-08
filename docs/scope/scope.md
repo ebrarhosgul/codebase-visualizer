@@ -254,7 +254,7 @@ spec [0015](../specs/0015-selective-monorepo-ingestion/index.md) · code in `src
   - [x] Truncated tree expansion and resilience hardening: priority subtree expansion, PAT visibility gating, path sanitization, jittered retries, byte caps, and tarball fallback (AC-6, AC-7, AC-8)
   - [x] Test suite and monorepo benchmark rerun: Vitest unit and route coverage plus live timing and memory verification on next.js and react (AC-2, AC-3, AC-6, AC-7, AC-8, AC-10)
 - [ ] Verify it: `/check verify selective monorepo ingestion and smart file prioritization`
-- [ ] Test it: `/test selective monorepo ingestion and smart file prioritization`
+- [x] Test it: `/test selective monorepo ingestion and smart file prioritization`
 
 ## Deferred
 Out of scope for the current build pass, kept so the plan stays honest.

@@ -40,6 +40,7 @@ export interface FolderTreeProps {
   readonly searchQuery?: string;
   readonly showAllFiles: boolean;
   readonly onToggleShowAllFiles?: () => void;
+  readonly viewableFileIds?: ReadonlySet<string>;
   readonly className?: string;
 }
 
@@ -108,6 +109,7 @@ function buildTree(
   files: readonly FileNode[],
   showAllFiles: boolean,
   searchQuery: string,
+  viewableFileIds?: ReadonlySet<string>,
 ): {
   rootNodes: TreeNode[];
   allFolderIds: Set<string>;
@@ -117,9 +119,11 @@ function buildTree(
   const allFolderIds = new Set<string>();
   const matchedFolderIds = new Set<string>();
 
-  // Filter files by code status if showAllFiles is false
+  // Filter files by code/viewable status if showAllFiles is false
   const eligibleFiles = files.filter((f) => {
-    if (!showAllFiles && !isSourceFile(f.path)) {
+    const isViewable =
+      isSourceFile(f.path) || Boolean(viewableFileIds?.has(f.id));
+    if (!showAllFiles && !isViewable) {
       return false;
     }
     return true;
@@ -138,7 +142,8 @@ function buildTree(
   const rootChildren = new Map<string, MutableNode>();
 
   for (const file of eligibleFiles) {
-    const isCode = isSourceFile(file.path);
+    const isCode =
+      isSourceFile(file.path) || Boolean(viewableFileIds?.has(file.id));
     const segments = file.path.split("/");
     let currentMap = rootChildren;
     let accumulatedPath = "";
@@ -262,11 +267,12 @@ export const FolderTree = React.memo(function FolderTree({
   searchQuery = "",
   showAllFiles,
   onToggleShowAllFiles,
+  viewableFileIds,
   className,
 }: FolderTreeProps): React.JSX.Element {
   const { rootNodes, allFolderIds, matchedFolderIds } = useMemo(
-    () => buildTree(files, showAllFiles, searchQuery),
-    [files, showAllFiles, searchQuery],
+    () => buildTree(files, showAllFiles, searchQuery, viewableFileIds),
+    [files, showAllFiles, searchQuery, viewableFileIds],
   );
 
   // Expanded folders state (default to all folders expanded for quick browsing)

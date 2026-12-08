@@ -223,4 +223,47 @@ describe("tree-client", () => {
     expect(expanded.data.expandedSubtrees).toEqual(["src"]);
     expect(expanded.data.entries.map((e) => e.path)).toContain("src/index.ts");
   });
+
+  it("propagates root failure and immediately aborts when a subtree returns RATE_LIMITED", async () => {
+    vi.mocked(global.fetch).mockResolvedValueOnce(
+      new Response("Server Error", { status: 500 }),
+    );
+    const rootFail = await expandTruncatedTree("owner", "repo", "sha", {
+      entries: [],
+      truncated: true,
+      expandedSubtrees: [],
+      treeRequestsUsed: 1,
+    });
+    expect(rootFail.success).toBe(false);
+    if (!rootFail.success) expect(rootFail.error.code).toBe("PARSE_FAILED");
+
+    vi.mocked(global.fetch).mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          tree: [
+            { path: "packages", sha: "sha-pkg", type: "tree" },
+            { path: "src", sha: "sha-src", type: "tree" },
+          ],
+        }),
+        { status: 200 },
+      ),
+    );
+    vi.mocked(global.fetch).mockResolvedValueOnce(
+      new Response("Rate Limited", {
+        status: 429,
+        headers: { "x-ratelimit-remaining": "0" },
+      }),
+    );
+
+    const rateLimitAbort = await expandTruncatedTree("owner", "repo", "sha", {
+      entries: [],
+      truncated: true,
+      expandedSubtrees: [],
+      treeRequestsUsed: 1,
+    });
+    expect(rateLimitAbort.success).toBe(false);
+    if (!rateLimitAbort.success) {
+      expect(rateLimitAbort.error.code).toBe("RATE_LIMITED");
+    }
+  });
 });

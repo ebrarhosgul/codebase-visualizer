@@ -183,8 +183,8 @@ export async function fetchSelectedFiles(
   options: RawFetchOptions = {},
 ): Promise<RawFetchResult> {
   const allCandidates: readonly PrioritizedFileCandidate[] = [
-    ...plan.sourceFiles,
     ...plan.configFiles,
+    ...plan.sourceFiles,
   ];
 
   if (allCandidates.length === 0) {
@@ -315,7 +315,10 @@ export async function fetchSelectedFiles(
           return { candidate, failed: true };
         }
 
-        if (totalRetainedBytes >= MAX_TOTAL_RETAINED_RAW_BYTES) {
+        if (
+          candidate.kind === "source" &&
+          totalRetainedBytes >= MAX_TOTAL_RETAINED_RAW_BYTES
+        ) {
           completedCount += 1;
           options.onProgress?.(completedCount, totalItems, candidate.path);
           return { candidate, failed: true, byteCapExceeded: true };
@@ -333,17 +336,17 @@ export async function fetchSelectedFiles(
           }
 
           usedAuthForAttempt = attachAuth;
-          const attemptResult = await attemptSingleFetch(
+          let lastAttemptResult = await attemptSingleFetch(
             url,
             usedAuthForAttempt,
           );
-          if (attemptResult.ok) {
-            resultBuffer = attemptResult.buffer;
+          if (lastAttemptResult.ok) {
+            resultBuffer = lastAttemptResult.buffer;
             succeeded = true;
             break;
           }
 
-          lastStatus = attemptResult.status;
+          lastStatus = lastAttemptResult.status;
 
           // Single 404 probe with PAT when repository visibility was not marked private
           if (
@@ -373,6 +376,9 @@ export async function fetchSelectedFiles(
                   batchController.abort(
                     new Error("Authenticated raw probe failed"),
                   );
+                } else {
+                  // Allow a later attempt to re-probe after transient CDN/network errors
+                  authProbePromise = null;
                 }
                 return false;
               })();
@@ -386,6 +392,7 @@ export async function fetchSelectedFiles(
             }
             if (probeOk && !isProbeInitiator) {
               const authRetry = await attemptSingleFetch(url, true);
+              lastAttemptResult = authRetry;
               if (authRetry.ok) {
                 resultBuffer = authRetry.buffer;
                 succeeded = true;
@@ -393,12 +400,15 @@ export async function fetchSelectedFiles(
               }
               lastStatus = authRetry.status;
               usedAuthForAttempt = true;
+            } else if (!probeOk && isProbeInitiator) {
+              // Probe hit a transient error: allow retry loop to re-attempt
+              lastStatus = 503;
             }
           }
 
           const canRetry =
             attempt < retryDelays.length &&
-            (attemptResult.networkError ||
+            (lastAttemptResult.networkError ||
               (lastStatus !== undefined && isTransientStatus(lastStatus)));
 
           if (!canRetry) {
@@ -422,13 +432,16 @@ export async function fetchSelectedFiles(
         }
 
         if (
+          candidate.kind === "source" &&
           totalRetainedBytes + resultBuffer.byteLength >
-          MAX_TOTAL_RETAINED_RAW_BYTES
+            MAX_TOTAL_RETAINED_RAW_BYTES
         ) {
           return { candidate, failed: true, byteCapExceeded: true };
         }
 
-        totalRetainedBytes += resultBuffer.byteLength;
+        if (candidate.kind === "source") {
+          totalRetainedBytes += resultBuffer.byteLength;
+        }
         const content = UTF8_DECODER.decode(resultBuffer);
         const normalizedPath = normalizeFilePath(candidate.path);
 

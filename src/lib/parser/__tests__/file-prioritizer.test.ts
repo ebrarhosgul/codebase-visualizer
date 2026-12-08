@@ -30,6 +30,62 @@ describe("file-prioritizer", () => {
     );
   });
 
+  it("excludes compiled, generated, __generated__, vendor segments and minified bundles", () => {
+    expect(
+      isExcludedPath("packages/next/src/compiled/cssnano-simple/index.js"),
+    ).toBe(true);
+    expect(isExcludedPath("packages/app/src/generated/client.ts")).toBe(true);
+    expect(isExcludedPath("src/__generated__/graphql.ts")).toBe(true);
+    expect(isExcludedPath("src/vendor/legacy.js")).toBe(true);
+    expect(isExcludedPath("public/assets/app.min.js")).toBe(true);
+    expect(isExcludedPath("public/assets/app.min.mjs")).toBe(true);
+    expect(isExcludedPath("public/assets/app.min.cjs")).toBe(true);
+    expect(isExcludedPath("public/assets/app.bundle.js")).toBe(true);
+
+    // Segment-level matching must not exclude partial name matches
+    expect(isExcludedPath("packages/next/src/compiled-utils/index.ts")).toBe(
+      false,
+    );
+    expect(isExcludedPath("packages/next/src/generated-helpers.ts")).toBe(
+      false,
+    );
+  });
+
+  it("filters out source files over 200 KB while keeping config files under 1 MB exempt", () => {
+    const entries: GitTreeEntry[] = [
+      blob("packages/next/src/index.ts", 10 * 1024),
+      blob("packages/font/src/google/index.ts", 871 * 1024),
+      blob("packages/next/src/compiled/edge-runtime/index.js", 525 * 1024),
+      blob("tsconfig.json", 300 * 1024),
+      blob("package.json", 250 * 1024),
+      blob("packages/next/tsconfig.json", 250 * 1024),
+    ];
+
+    const plan = selectPrioritizedFiles(entries, { repoName: "next.js" });
+
+    expect(plan.sourceFiles.map((f) => f.path)).toEqual([
+      "packages/next/src/index.ts",
+    ]);
+    expect(plan.configFiles.map((c) => c.path)).toEqual([
+      "tsconfig.json",
+      "package.json",
+      "packages/next/tsconfig.json",
+    ]);
+  });
+
+  it("falls back to >200 KB source files (up to 1 MB) when no source files are under 200 KB", () => {
+    const entries: GitTreeEntry[] = [
+      blob("src/only-large-file.ts", 250 * 1024),
+      blob("src/too-huge.ts", 2 * 1024 * 1024),
+    ];
+
+    const plan = selectPrioritizedFiles(entries);
+
+    expect(plan.sourceFiles.map((f) => f.path)).toEqual([
+      "src/only-large-file.ts",
+    ]);
+  });
+
   it("extracts package keys for scoped, unscoped, and root files", () => {
     expect(extractPackageKey("packages/next/src/index.ts")).toBe(
       "packages/next",
@@ -226,5 +282,65 @@ describe("file-prioritizer", () => {
       "packages/core/src/*",
     ]);
     expect(parsed.compilerOptions.paths["@bad"]).toBeUndefined();
+  });
+
+  it("falls back to highest source-count package when repoName does not match, caps configFiles at 10, and merges jsconfig.json", () => {
+    const entries: GitTreeEntry[] = [];
+    for (let i = 0; i < 6; i += 1) {
+      const pkg = `packages/pkg-${i}`;
+      entries.push(
+        { path: `${pkg}/tsconfig.json`, sha: `t-${i}`, type: "blob", size: 20 },
+        { path: `${pkg}/package.json`, sha: `p-${i}`, type: "blob", size: 20 },
+        { path: `${pkg}/src/index.ts`, sha: `s-${i}`, type: "blob", size: 20 },
+      );
+    }
+    // Give pkg-3 extra source files so it wins primaryPackageKey fallback
+    entries.push(
+      { path: "packages/pkg-3/src/a.ts", sha: "a", type: "blob", size: 20 },
+      { path: "packages/pkg-3/src/b.ts", sha: "b", type: "blob", size: 20 },
+      { path: "tsconfig.json", sha: "rt", type: "blob", size: 20 },
+      { path: "package.json", sha: "rp", type: "blob", size: 20 },
+    );
+
+    const plan = selectPrioritizedFiles(entries, {
+      repoName: "completely-different-name",
+    });
+    expect(plan.primaryPackageKey).toBe("packages/pkg-3");
+    expect(plan.configFiles.length).toBe(10);
+
+    const jsconfigMerged = mergeWorkspaceTsconfig([
+      {
+        path: "jsconfig.json",
+        content: `// root jsconfig\n{"compilerOptions": {"baseUrl": ".", "paths": {"@app/*": ["src/*"]}}}`,
+        sizeBytes: 90,
+      },
+    ]);
+    expect(JSON.parse(jsconfigMerged!).compilerOptions.paths["@app/*"]).toEqual(
+      ["src/*"],
+    );
+  });
+
+  it("rebases nested package jsconfig.json paths to repository root when primaryPackageKey is omitted (covers AC-4)", () => {
+    const merged = mergeWorkspaceTsconfig([
+      {
+        path: "packages/web/jsconfig.json",
+        content: JSON.stringify({
+          compilerOptions: {
+            baseUrl: "src",
+            paths: {
+              "@web/*": ["components/*"],
+            },
+          },
+        }),
+        sizeBytes: 85,
+      },
+    ]);
+
+    expect(merged).toBeDefined();
+    const parsed = JSON.parse(merged!);
+    expect(parsed.compilerOptions.baseUrl).toBe(".");
+    expect(parsed.compilerOptions.paths["@web/*"]).toEqual([
+      "packages/web/src/components/*",
+    ]);
   });
 });

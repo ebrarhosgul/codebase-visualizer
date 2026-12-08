@@ -261,6 +261,31 @@ describe("POST /api/ingest route handler", () => {
       wasCapped: false,
     });
 
+    vi.mocked(parser.parseRepositoryAst).mockReturnValue({
+      graph: {
+        schemaVersion: 1,
+        repository: {
+          id: "repo:antigravity/test-repo",
+          owner: "antigravity",
+          name: "test-repo",
+          fullName: "antigravity/test-repo",
+          defaultBranch: "main",
+          commitSha: "sha123",
+          analyzedAt: new Date().toISOString(),
+          totalFiles: 1,
+          totalSymbols: 0,
+          languages: { typescript: 1 },
+          schemaVersion: 1,
+        },
+        directories: {},
+        files: {},
+        symbols: {},
+        externalModules: {},
+        edges: {},
+      },
+      fileSources: { "file:src/index.ts": "export const a = 1;" },
+    });
+
     const req = new NextRequest("http://localhost:3000/api/ingest", {
       method: "POST",
       headers: {
@@ -272,7 +297,9 @@ describe("POST /api/ingest route handler", () => {
       }),
     });
 
-    await POST(req);
+    const res = await POST(req);
+    const text = await res.text();
+    expect(text).toContain('"phase":"complete"');
 
     // fetchRepoMetadata should receive decrypted token
     expect(github.fetchRepoMetadata).toHaveBeenCalledWith(
@@ -842,5 +869,228 @@ describe("POST /api/ingest route handler", () => {
     const text2 = await (await POST(req2)).text();
     expect(github.fetchTarballArchive).toHaveBeenCalled();
     expect(text2).toContain('"phase":"complete"');
+  });
+
+  it("falls back to tarball when fetchRepositoryTree returns 5xx or truncated tree yields zero source files, and emits unpacking_files progress", async () => {
+    vi.mocked(github.fetchRepoMetadata).mockResolvedValue({
+      success: true,
+      data: {
+        owner: "acme",
+        name: "fallback",
+        fullName: "acme/fallback",
+        defaultBranch: "main",
+        commitSha: "sha-fb",
+      },
+    });
+    vi.mocked(github.fetchBranchCommitSha).mockResolvedValue({
+      success: true,
+      data: "sha-fb",
+    });
+    vi.mocked(github.fetchRepositoryTree).mockResolvedValueOnce({
+      success: false,
+      error: { code: "PARSE_FAILED", message: "GitHub 502" },
+    });
+    vi.mocked(github.fetchTarballArchive).mockResolvedValue({
+      success: true,
+      data: new ArrayBuffer(16),
+    });
+    vi.mocked(parser.unpackRepositoryTarball).mockResolvedValue({
+      files: [
+        { path: "src/index.ts", content: "export const x = 1;", sizeBytes: 19 },
+      ],
+      totalFilesFound: 1,
+      wasCapped: false,
+    });
+    vi.mocked(parser.parseRepositoryAst).mockReturnValue({
+      graph: {
+        schemaVersion: 1,
+        repository: {
+          id: "repo:acme/fallback",
+          owner: "acme",
+          name: "fallback",
+          fullName: "acme/fallback",
+          defaultBranch: "main",
+          commitSha: "sha-fb",
+          analyzedAt: new Date().toISOString(),
+          totalFiles: 1,
+          totalSymbols: 0,
+          languages: { typescript: 1 },
+          schemaVersion: 1,
+        },
+        directories: {},
+        files: {},
+        symbols: {},
+        externalModules: {},
+        edges: {},
+      },
+      fileSources: { "file:src/index.ts": "export const x = 1;" },
+    });
+
+    const req1 = new NextRequest("http://localhost:3000/api/ingest", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        repositoryUrl: "https://github.com/acme/fallback",
+      }),
+    });
+    const text1 = await (await POST(req1)).text();
+    expect(github.fetchTarballArchive).toHaveBeenCalledTimes(1);
+    expect(text1).toContain('"phase":"complete"');
+
+    // Truncated tree with 0 eligible source files also falls back to tarball
+    vi.mocked(github.fetchRepositoryTree).mockResolvedValueOnce({
+      success: true,
+      data: {
+        entries: [{ path: "README.md", sha: "r1", type: "blob", size: 10 }],
+        truncated: true,
+        expandedSubtrees: [],
+        treeRequestsUsed: 1,
+      },
+    });
+    vi.mocked(github.expandTruncatedTree).mockResolvedValueOnce({
+      success: true,
+      data: {
+        entries: [{ path: "README.md", sha: "r1", type: "blob", size: 10 }],
+        truncated: true,
+        expandedSubtrees: ["packages"],
+        treeRequestsUsed: 2,
+      },
+    });
+    const req2 = new NextRequest("http://localhost:3000/api/ingest", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        repositoryUrl: "https://github.com/acme/fallback",
+      }),
+    });
+    const text2 = await (await POST(req2)).text();
+    expect(github.fetchTarballArchive).toHaveBeenCalledTimes(2);
+    expect(text2).toContain('"phase":"complete"');
+  });
+
+  it("streams PARSE_FAILED when fetchSelectedFiles fails and emits currentItem/totalItems progress", async () => {
+    vi.mocked(github.fetchRepoMetadata).mockResolvedValue({
+      success: true,
+      data: {
+        owner: "acme",
+        name: "prog",
+        fullName: "acme/prog",
+        defaultBranch: "main",
+        commitSha: "sha-p",
+      },
+    });
+    vi.mocked(github.fetchBranchCommitSha).mockResolvedValue({
+      success: true,
+      data: "sha-p",
+    });
+    vi.mocked(github.fetchRepositoryTree).mockResolvedValue({
+      success: true,
+      data: {
+        entries: [{ path: "src/index.ts", sha: "s1", type: "blob", size: 20 }],
+        truncated: false,
+        expandedSubtrees: [],
+        treeRequestsUsed: 1,
+      },
+    });
+    vi.mocked(github.fetchSelectedFiles).mockImplementationOnce(
+      async (_o, _r, _s, _p, opts) => {
+        opts?.onProgress?.(1, 1, "src/index.ts");
+        return {
+          success: false,
+          error: { code: "PARSE_FAILED", message: "Too many failures" },
+        };
+      },
+    );
+
+    const req = new NextRequest("http://localhost:3000/api/ingest", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ repositoryUrl: "https://github.com/acme/prog" }),
+    });
+    const text = await (await POST(req)).text();
+    expect(text).toContain('"currentItem":1');
+    expect(text).toContain('"totalItems":1');
+    expect(text).toContain('"code":"PARSE_FAILED"');
+  });
+
+  it("maps ABORTED from tree discovery or raw fetch to TIMEOUT when the 30s route timeout fires (covers AC-8)", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(github.fetchRepoMetadata).mockResolvedValue({
+        success: true,
+        data: {
+          owner: "acme",
+          name: "slow",
+          fullName: "acme/slow",
+          defaultBranch: "main",
+          commitSha: "sha-slow",
+        },
+      });
+      vi.mocked(github.fetchBranchCommitSha).mockResolvedValue({
+        success: true,
+        data: "sha-slow",
+      });
+
+      // 1. Timeout during fetchRepositoryTree
+      vi.mocked(github.fetchRepositoryTree).mockImplementationOnce(
+        async (_o, _r, _s, opts) =>
+          new Promise((resolve) => {
+            opts?.signal?.addEventListener("abort", () => {
+              resolve({
+                success: false,
+                error: { code: "ABORTED", message: "Aborted" },
+              });
+            });
+          }),
+      );
+
+      const req1 = new NextRequest("http://localhost:3000/api/ingest", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ repositoryUrl: "https://github.com/acme/slow" }),
+      });
+      const res1Promise = POST(req1);
+      await vi.advanceTimersByTimeAsync(30001);
+      const res1 = await res1Promise;
+      const text1 = await res1.text();
+      expect(text1).toContain('"code":"TIMEOUT"');
+
+      // 2. Timeout during fetchSelectedFiles
+      vi.mocked(github.fetchRepositoryTree).mockResolvedValueOnce({
+        success: true,
+        data: {
+          entries: [
+            { path: "src/index.ts", sha: "s1", type: "blob", size: 20 },
+          ],
+          truncated: false,
+          expandedSubtrees: [],
+          treeRequestsUsed: 1,
+        },
+      });
+      vi.mocked(github.fetchSelectedFiles).mockImplementationOnce(
+        async (_o, _r, _s, _p, opts) =>
+          new Promise((resolve) => {
+            opts?.signal?.addEventListener("abort", () => {
+              resolve({
+                success: false,
+                error: { code: "ABORTED", message: "Aborted" },
+              });
+            });
+          }),
+      );
+
+      const req2 = new NextRequest("http://localhost:3000/api/ingest", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ repositoryUrl: "https://github.com/acme/slow" }),
+      });
+      const res2Promise = POST(req2);
+      await vi.advanceTimersByTimeAsync(30001);
+      const res2 = await res2Promise;
+      const text2 = await res2.text();
+      expect(text2).toContain('"code":"TIMEOUT"');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

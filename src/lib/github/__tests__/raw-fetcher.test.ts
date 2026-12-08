@@ -4,7 +4,10 @@ import {
   fetchSelectedFiles,
   isSafeTreePath,
 } from "../raw-fetcher";
-import type { FileSelectionPlan } from "@/types/ingestion";
+import type {
+  FileSelectionPlan,
+  PrioritizedFileCandidate,
+} from "@/types/ingestion";
 
 function makePlan(paths: string[]): FileSelectionPlan {
   return {
@@ -327,5 +330,171 @@ describe("raw-fetcher", () => {
     if (!preAborted.success) {
       expect(preAborted.error.code).toBe("ABORTED");
     }
+
+    // Mid-batch abort
+    const midController = new AbortController();
+    vi.mocked(global.fetch).mockImplementationOnce(
+      (_input, init) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            reject(new DOMException("Aborted", "AbortError"));
+          });
+          setTimeout(() => midController.abort(), 10);
+        }),
+    );
+
+    const midAborted = await fetchSelectedFiles(
+      "owner",
+      "repo",
+      "sha1",
+      makePlan(["src/a.ts"]),
+      { signal: midController.signal, retryDelaysMs: [0] },
+    );
+    expect(midAborted.success).toBe(false);
+    if (!midAborted.success) {
+      expect(midAborted.error.code).toBe("ABORTED");
+    }
+  });
+
+  it("retries on perFileTimeoutMs timeout and succeeds on retry", async () => {
+    let calls = 0;
+    vi.mocked(global.fetch).mockImplementation((_input, init) => {
+      calls += 1;
+      if (calls === 1) {
+        return new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            reject(new DOMException("Timeout", "AbortError"));
+          });
+        });
+      }
+      return Promise.resolve(
+        new Response("export const ok = 1;", { status: 200 }),
+      );
+    });
+
+    const result = await fetchSelectedFiles(
+      "owner",
+      "repo",
+      "sha1",
+      makePlan(["src/timeout.ts"]),
+      { perFileTimeoutMs: 15, retryDelaysMs: [0] },
+    );
+    expect(result.success).toBe(true);
+    expect(calls).toBe(2);
+  });
+
+  it("fetches configFiles alongside sourceFiles, emits onProgress, and recovers from transient 503 during 404 PAT probe", async () => {
+    const progressCalls: Array<{ count: number; total: number; path: string }> =
+      [];
+    let attempt = 0;
+    vi.mocked(global.fetch).mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith("src/a.ts")) {
+        attempt += 1;
+        // 1st unauthenticated -> 404; 2nd (probe) -> 503 transient; 3rd -> 404; 4th (re-probe) -> 200
+        if (attempt === 1 || attempt === 3) {
+          return new Response("Not Found", { status: 404 });
+        }
+        if (attempt === 2) {
+          return new Response("Service Unavailable", { status: 503 });
+        }
+        return new Response("export const a = 1;", { status: 200 });
+      }
+      return new Response('{"compilerOptions":{}}', { status: 200 });
+    });
+
+    const plan: FileSelectionPlan = {
+      sourceFiles: [
+        {
+          path: "src/a.ts",
+          sha: "sa",
+          score: 10,
+          packageKey: "<root>",
+          kind: "source",
+        },
+      ],
+      configFiles: [
+        {
+          path: "tsconfig.json",
+          sha: "st",
+          score: 100,
+          packageKey: "<root>",
+          kind: "config",
+        },
+      ],
+      totalEligibleCount: 1,
+      wasCapped: false,
+    };
+
+    const result = await fetchSelectedFiles("owner", "repo", "sha1", plan, {
+      token: "ghp_secret",
+      isPrivate: false,
+      concurrency: 1,
+      retryDelaysMs: [0, 0],
+      onProgress: (count, total, path) => {
+        progressCalls.push({ count, total, path });
+      },
+    });
+
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    expect(result.data.files).toHaveLength(1);
+    expect(result.data.configFiles).toHaveLength(1);
+    expect(progressCalls).toHaveLength(2);
+    expect(progressCalls[1].total).toBe(2);
+  });
+
+  it("fetches configFiles before sourceFiles and excludes configFiles from the 32 MB source byte cap (covers AC-4, AC-8)", async () => {
+    const fetchOrder: string[] = [];
+    const oneMbMinus = "x".repeat(1024 * 1024 - 16);
+    const halfMbConfig = "c".repeat(512 * 1024);
+
+    vi.mocked(global.fetch).mockImplementation(async (input) => {
+      const url = String(input);
+      fetchOrder.push(url);
+      if (url.endsWith("tsconfig.json")) {
+        return new Response(halfMbConfig, { status: 200 });
+      }
+      return new Response(oneMbMinus, { status: 200 });
+    });
+
+    // 32 source files * (1 MB - 16 B) is just under 32 MB; adding a 512 KB config file
+    // would exceed 32 MB if configFiles were counted against MAX_TOTAL_RETAINED_RAW_BYTES.
+    const sourceFiles: PrioritizedFileCandidate[] = Array.from(
+      { length: 32 },
+      (_, i) => ({
+        path: `src/f${i}.ts`,
+        sha: `s${i}`,
+        score: 10,
+        packageKey: "<root>",
+        kind: "source",
+      }),
+    );
+
+    const plan: FileSelectionPlan = {
+      sourceFiles,
+      configFiles: [
+        {
+          path: "tsconfig.json",
+          sha: "cfg1",
+          score: 100,
+          packageKey: "<root>",
+          kind: "config",
+        },
+      ],
+      totalEligibleCount: 33,
+      wasCapped: false,
+    };
+
+    const result = await fetchSelectedFiles("owner", "repo", "sha1", plan, {
+      concurrency: 1,
+      retryDelaysMs: [0, 0],
+    });
+
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    expect(fetchOrder[0]).toContain("tsconfig.json");
+    expect(result.data.configFiles).toHaveLength(1);
+    expect(result.data.files).toHaveLength(32);
   });
 });

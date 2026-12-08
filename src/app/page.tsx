@@ -12,6 +12,7 @@ import { TracePanel } from "@/components/trace/trace-panel";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 import { useGraphStore } from "@/stores/graph-store";
 import { DeepLinkingSync } from "@/hooks/use-deep-linking";
+import { createSyntheticFileNode } from "@/entities";
 
 export default function Home(): React.JSX.Element {
   const [fileFilter, setFileFilter] = useState("");
@@ -43,29 +44,14 @@ export default function Home(): React.JSX.Element {
     }
     const extraConfigFiles = Object.entries(fileSources)
       .filter(([fileId]) => fileId.startsWith("file:") && !graph.files[fileId])
-      .map(([fileId, content]) => {
-        const path = fileId.slice("file:".length);
-        const lastSlash = path.lastIndexOf("/");
-        const name = lastSlash >= 0 ? path.slice(lastSlash + 1) : path;
-        const dotIdx = name.lastIndexOf(".");
-        const extension = dotIdx >= 0 ? name.slice(dotIdx) : "";
-        const dirPath = lastSlash >= 0 ? path.slice(0, lastSlash) : ".";
-        return {
-          id: fileId,
-          path,
-          name,
-          extension,
-          language: extension === ".json" ? "json" : "plaintext",
-          sizeBytes: new TextEncoder().encode(content).byteLength,
-          lineCount: content.split("\n").length,
-          directoryId: `dir:${dirPath}`,
-          symbolIds: [] as readonly string[],
-          importIds: [] as readonly string[],
-          exportIds: [] as readonly string[],
-        };
-      });
+      .map(([fileId, content]) => createSyntheticFileNode(fileId, content));
     return [...graphFiles, ...extraConfigFiles];
   }, [graph, fileSources]);
+
+  const viewableFileIds = useMemo(
+    () => new Set(Object.keys(fileSources)),
+    [fileSources],
+  );
 
   const handleSelectFile = useCallback(
     (fileId: string) => {
@@ -160,6 +146,7 @@ export default function Home(): React.JSX.Element {
         searchQuery={fileFilter}
         showAllFiles={showAllFiles}
         onToggleShowAllFiles={() => setShowAllFiles((prev) => !prev)}
+        viewableFileIds={viewableFileIds}
         className="flex-1 min-h-0"
       />
     </div>

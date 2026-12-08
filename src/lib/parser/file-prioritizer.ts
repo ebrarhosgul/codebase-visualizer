@@ -7,9 +7,14 @@ import type {
   PrioritizedFileCandidate,
 } from "@/types/ingestion";
 
+/** Default maximum number of source files selected per repository. */
 export const DEFAULT_MAX_SOURCE_FILES = 200;
+/** Default maximum number of workspace configuration files fetched alongside source files. */
 export const DEFAULT_MAX_CONFIG_FILES = 10;
+/** Maximum individual Git tree blob size (1 MB) eligible for selective raw fetching. */
 export const MAX_TREE_BLOB_SIZE_BYTES = 1024 * 1024; // 1 MB
+/** Maximum individual source file blob size (200 KB) eligible for prioritized fetching. */
+export const MAX_SOURCE_FILE_BYTES = 200 * 1024; // 200 KB
 const PRIMARY_PACKAGE_SHARE = 0.7;
 const SIBLING_PACKAGE_CAP = 40;
 
@@ -28,6 +33,9 @@ const HARD_EXCLUDED_SEGMENTS = new Set<string>([
   "coverage",
   "vendor",
   "third_party",
+  "compiled",
+  "generated",
+  "__generated__",
   "__pycache__",
   "target",
   "examples",
@@ -83,7 +91,7 @@ const EXCLUDED_FILE_PATTERNS: readonly RegExp[] = [
   /\.spec\.[^/]+$/i,
   /\.stories\.[^/]+$/i,
   /\.d\.(ts|mts|cts)$/i,
-  /\.min\.js$/i,
+  /\.min\.(js|mjs|cjs)$/i,
   /\.bundle\.js$/i,
   /\.snap$/i,
   /^\.eslintrc/i,
@@ -421,6 +429,9 @@ function selectWorkspaceConfigFiles(
 /**
  * Filters, scores, and selects up to `maxFiles` (default 200) source files
  * plus up to `maxConfigFiles` (default 10) workspace config files from a Git tree.
+ * Source files larger than `MAX_SOURCE_FILE_BYTES` (200 KB) are skipped when any
+ * smaller source files exist, and used only as a last-resort fallback otherwise.
+ * Config files remain exempt from the 200 KB cap (up to `MAX_TREE_BLOB_SIZE_BYTES`).
  */
 export function selectPrioritizedFiles(
   entries: readonly GitTreeEntry[],
@@ -429,11 +440,14 @@ export function selectPrioritizedFiles(
   const maxFiles = options.maxFiles ?? DEFAULT_MAX_SOURCE_FILES;
   const maxConfigFiles = options.maxConfigFiles ?? DEFAULT_MAX_CONFIG_FILES;
 
-  const eligibleEntries: {
+  type EligibleTreeEntry = {
     readonly entry: GitTreeEntry;
     readonly path: string;
     readonly packageKey: string;
-  }[] = [];
+  };
+
+  const underCapEntries: EligibleTreeEntry[] = [];
+  const oversizedEntries: EligibleTreeEntry[] = [];
 
   for (const entry of entries) {
     if (!isEligibleBlob(entry)) {
@@ -443,12 +457,20 @@ export function selectPrioritizedFiles(
     if (!isSourceFile(normalized) || isExcludedPath(normalized)) {
       continue;
     }
-    eligibleEntries.push({
+    const candidate: EligibleTreeEntry = {
       entry,
       path: normalized,
       packageKey: extractPackageKey(normalized),
-    });
+    };
+    if (typeof entry.size === "number" && entry.size > MAX_SOURCE_FILE_BYTES) {
+      oversizedEntries.push(candidate);
+    } else {
+      underCapEntries.push(candidate);
+    }
   }
+
+  const eligibleEntries =
+    underCapEntries.length > 0 ? underCapEntries : oversizedEntries;
 
   const totalEligibleCount = eligibleEntries.length;
   if (totalEligibleCount === 0) {
@@ -586,12 +608,18 @@ export function mergeWorkspaceTsconfig(
   const rootBaseFile = configFiles.find(
     (f) => normalizeFilePath(f.path) === "tsconfig.base.json",
   );
+  const rootJsconfigFile = configFiles.find(
+    (f) => normalizeFilePath(f.path) === "jsconfig.json",
+  );
 
   const rootTsconfigParsed = rootTsconfigFile
     ? parseJsoncTsconfig(rootTsconfigFile.content)
     : null;
   const rootBaseParsed = rootBaseFile
     ? parseJsoncTsconfig(rootBaseFile.content)
+    : null;
+  const rootJsconfigParsed = rootJsconfigFile
+    ? parseJsoncTsconfig(rootJsconfigFile.content)
     : null;
 
   const tsconfigPaths = rootTsconfigParsed?.compilerOptions?.paths;
@@ -608,27 +636,39 @@ export function mergeWorkspaceTsconfig(
     return JSON.stringify(rootBaseParsed);
   }
 
-  const rootParsed = rootTsconfigParsed ?? rootBaseParsed;
+  const jsconfigPaths = rootJsconfigParsed?.compilerOptions?.paths;
+  if (
+    jsconfigPaths &&
+    Object.keys(jsconfigPaths).length > 0 &&
+    rootJsconfigParsed
+  ) {
+    return JSON.stringify(rootJsconfigParsed);
+  }
+
+  const rootParsed = rootTsconfigParsed ?? rootBaseParsed ?? rootJsconfigParsed;
 
   const packageTsconfigs = configFiles.filter((f) => {
     const norm = normalizeFilePath(f.path);
     return (
       norm !== "tsconfig.json" &&
       norm !== "tsconfig.base.json" &&
-      norm.endsWith("/tsconfig.json")
+      norm !== "jsconfig.json" &&
+      (norm.endsWith("/tsconfig.json") || norm.endsWith("/jsconfig.json"))
     );
   });
 
   // Prefer primary package tsconfig if present
   const orderedPkgTsconfigs = [...packageTsconfigs].sort((a, b) => {
+    const normA = normalizeFilePath(a.path);
+    const normB = normalizeFilePath(b.path);
     if (primaryPackageKey) {
-      const aPrimary = a.path.startsWith(`${primaryPackageKey}/`) ? 0 : 1;
-      const bPrimary = b.path.startsWith(`${primaryPackageKey}/`) ? 0 : 1;
+      const aPrimary = normA.startsWith(`${primaryPackageKey}/`) ? 0 : 1;
+      const bPrimary = normB.startsWith(`${primaryPackageKey}/`) ? 0 : 1;
       if (aPrimary !== bPrimary) {
         return aPrimary - bPrimary;
       }
     }
-    return a.path.localeCompare(b.path);
+    return normA.localeCompare(normB);
   });
 
   const mergedPaths: Record<string, readonly string[]> = {};
@@ -640,7 +680,8 @@ export function mergeWorkspaceTsconfig(
     if (!paths || Object.keys(paths).length === 0) {
       continue;
     }
-    const pkgDir = pkgFile.path.replace(/\/tsconfig\.json$/, "");
+    const normPath = normalizeFilePath(pkgFile.path);
+    const pkgDir = normPath.replace(/\/(?:tsconfig|jsconfig)\.json$/, "");
     const pkgBaseUrl = parsed.compilerOptions?.baseUrl;
     const effectiveBase =
       pkgBaseUrl && pkgBaseUrl !== "."
