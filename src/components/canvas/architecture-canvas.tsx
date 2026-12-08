@@ -54,6 +54,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import type { CodebaseGraph, GraphEdge } from "@/entities";
 import { DEMO_REPOS } from "@/components/workspace/repo-submission-bar";
+import { FAQ_ITEMS } from "@/lib/seo/metadata";
 import { DEFAULT_LAYOUT_OPTIONS } from "@/graph/layout/layout-computation";
 import {
   serializeFilterKey,
@@ -2456,6 +2457,37 @@ function ArchitectureCanvasInner({
                     </button>
                   ))}
                 </div>
+              </section>
+            )}
+            {!isIngesting && (
+              <section
+                className="border-t border-border-subtle pt-5 text-left"
+                aria-label="About & FAQ"
+              >
+                <details
+                  className="group rounded-lg border border-border-default bg-surface-panel"
+                  data-testid="welcome-faq-disclosure"
+                >
+                  <summary className="flex cursor-pointer list-none items-center justify-between gap-2 rounded-lg px-4 py-3 text-sm font-medium text-text-primary transition-colors hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border-focus [&::-webkit-details-marker]:hidden">
+                    <span>About &amp; FAQ</span>
+                    <ChevronRight
+                      className="h-4 w-4 shrink-0 text-text-muted transition-transform group-open:rotate-90"
+                      aria-hidden="true"
+                    />
+                  </summary>
+                  <dl className="space-y-3 border-t border-border-subtle px-4 py-3">
+                    {FAQ_ITEMS.map((item) => (
+                      <div key={item.question}>
+                        <dt className="text-xs font-semibold text-text-primary">
+                          {item.question}
+                        </dt>
+                        <dd className="mt-1 text-xs leading-5 text-text-secondary">
+                          {item.answer}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                </details>
               </section>
             )}
           </div>
