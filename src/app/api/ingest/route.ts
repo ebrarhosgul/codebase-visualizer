@@ -5,10 +5,19 @@ import {
   fetchRepoMetadata,
   fetchTarballArchive,
   fetchBranchCommitSha,
+  fetchRepositoryTree,
+  expandTruncatedTree,
+  fetchSelectedFiles,
   GITHUB_PAT_COOKIE_NAME,
 } from "@/lib/github";
 import { decryptGithubToken } from "@/lib/github/crypto";
-import { unpackRepositoryTarball, parseRepositoryAst } from "@/lib/parser";
+import {
+  unpackRepositoryTarball,
+  parseRepositoryAst,
+  selectPrioritizedFiles,
+  mergeWorkspaceTsconfig,
+} from "@/lib/parser";
+import { createFileId, normalizeFilePath } from "@/entities";
 import { checkIngestRateLimit } from "@/lib/ai/rate-limiter";
 import {
   getClientIp,
@@ -16,11 +25,13 @@ import {
   jsonResponse,
   readJsonBody,
 } from "@/lib/security/request";
-import type { IngestStreamEvent } from "@/types/ingestion";
+import type { ExtractedFile, IngestStreamEvent } from "@/types/ingestion";
 
 const INGESTION_TIMEOUT_MS = 30000; // 30 second defensive timeout
 const PROGRESS_THROTTLE_MS = 100; // Minimum 100ms interval between granular progress events (AC-4)
 const MAX_BODY_BYTES = 16 * 1024;
+const TARBALL_FALLBACK_MIN_REMAINING_MS = 15000;
+const TARBALL_FALLBACK_MAX_BLOBS = 10000;
 
 // Clients may send null or omit optional fields; both mean "not provided".
 const optionalString = (maxLength: number) =>
@@ -122,6 +133,7 @@ export async function POST(req: NextRequest): Promise<Response> {
     async start(controller) {
       let isClosed = false;
       let lastProgressEmitTime = 0;
+      const startedAt = Date.now();
 
       const safeEnqueue = (event: IngestStreamEvent) => {
         if (isClosed) {
@@ -253,72 +265,270 @@ export async function POST(req: NextRequest): Promise<Response> {
           return;
         }
 
-        // Phase 2: Downloading archive tarball (single request, 1 rate limit point)
+        // Phase 2: Tree discovery & selective file prioritization (AC-1, AC-2, AC-3)
         safeEnqueue({
           phase: "downloading_archive",
           progress: {
             phase: "downloading_archive",
             current: 25,
             total: 100,
-            message: `Downloading archive for ${owner}/${repo} (${targetBranch})...`,
+            message: `Discovering file tree for ${owner}/${repo} (${targetBranch})...`,
           },
         });
 
-        const archiveResult = await fetchTarballArchive(
+        let extractionFiles: readonly ExtractedFile[] = [];
+        let extractionConfigFiles: readonly ExtractedFile[] = [];
+        let extractionTsconfigContent: string | undefined;
+        let usedTarballFallback = false;
+
+        let treeResult = await fetchRepositoryTree(
           owner,
           repo,
-          targetBranch,
+          upstreamCommitSha,
           {
             token: effectiveToken,
             signal: timeoutController.signal,
           },
         );
 
-        if (!archiveResult.success) {
-          safeEnqueue({
-            phase: "error",
-            error: archiveResult.error,
-          });
-          safeClose();
-          return;
+        if (treeResult.success && treeResult.data.truncated) {
+          const expandedResult = await expandTruncatedTree(
+            owner,
+            repo,
+            upstreamCommitSha,
+            treeResult.data,
+            {
+              token: effectiveToken,
+              signal: timeoutController.signal,
+            },
+          );
+          if (expandedResult.success) {
+            treeResult = expandedResult;
+          } else if (
+            expandedResult.error.code === "ABORTED" ||
+            expandedResult.error.code === "RATE_LIMITED"
+          ) {
+            treeResult = expandedResult;
+          }
         }
 
-        // Phase 3: In-memory tarball extraction & file prioritization with throttled progress (AC-4)
-        safeEnqueue({
-          phase: "unpacking_files",
-          progress: {
-            phase: "unpacking_files",
-            current: 40,
-            total: 100,
-            message: "Unpacking archive and prioritizing source files...",
-          },
-        });
+        if (!treeResult.success) {
+          if (
+            treeResult.error.code === "ABORTED" ||
+            treeResult.error.code === "RATE_LIMITED" ||
+            treeResult.error.code === "REPO_NOT_FOUND"
+          ) {
+            const mappedError =
+              treeResult.error.code === "ABORTED" &&
+              timeoutController.signal.aborted &&
+              !req.signal.aborted
+                ? {
+                    code: "TIMEOUT" as const,
+                    message:
+                      "Repository analysis timed out after 30 seconds. Try a smaller repository or retry.",
+                  }
+                : treeResult.error;
+            safeEnqueue({
+              phase: "error",
+              error: mappedError,
+            });
+            safeClose();
+            return;
+          }
+          usedTarballFallback = true;
+        } else {
+          const discoveredBlobCount = treeResult.data.entries.reduce(
+            (count, entry) => (entry.type === "blob" ? count + 1 : count),
+            0,
+          );
+          const plan = selectPrioritizedFiles(treeResult.data.entries, {
+            maxFiles: 200,
+            repoName: repoInfo.name,
+          });
 
-        const extraction = await unpackRepositoryTarball(archiveResult.data, {
-          maxFiles: 200,
-          includeNonSourceFiles: true,
-          onProgress: (count, currentPath) => {
-            const now = Date.now();
-            if (now - lastProgressEmitTime >= PROGRESS_THROTTLE_MS) {
-              lastProgressEmitTime = now;
+          if (plan.sourceFiles.length === 0) {
+            if (treeResult.data.truncated) {
+              usedTarballFallback = true;
+            } else {
               safeEnqueue({
-                phase: "unpacking_files",
-                progress: {
-                  phase: "unpacking_files",
-                  current: Math.min(60, 40 + Math.round((count / 200) * 20)),
-                  total: 100,
-                  message: `Unpacking file ${count}: ${currentPath}...`,
-                  detail: {
-                    currentItem: count,
-                    currentItemName: currentPath,
-                  },
+                phase: "error",
+                error: {
+                  code: "PARSE_FAILED",
+                  message:
+                    "No TypeScript or JavaScript source files found in the specified repository.",
                 },
               });
+              safeClose();
+              return;
             }
-          },
-        });
+          } else {
+            const totalItems =
+              plan.sourceFiles.length + plan.configFiles.length;
 
-        if (extraction.files.length === 0) {
+            // Phase 3: Concurrent raw file fetching with throttled progress (AC-5, AC-9)
+            safeEnqueue({
+              phase: "unpacking_files",
+              progress: {
+                phase: "unpacking_files",
+                current: 40,
+                total: 100,
+                message: `Fetching ${plan.sourceFiles.length} prioritized source files...`,
+                detail: {
+                  currentItem: 0,
+                  totalItems,
+                },
+              },
+            });
+
+            const fetchResult = await fetchSelectedFiles(
+              owner,
+              repo,
+              upstreamCommitSha,
+              plan,
+              {
+                token: effectiveToken,
+                isPrivate: repoInfo.isPrivate,
+                signal: timeoutController.signal,
+                onProgress: (count, total, currentPath) => {
+                  const now = Date.now();
+                  if (
+                    now - lastProgressEmitTime >= PROGRESS_THROTTLE_MS ||
+                    count === total
+                  ) {
+                    lastProgressEmitTime = now;
+                    safeEnqueue({
+                      phase: "unpacking_files",
+                      progress: {
+                        phase: "unpacking_files",
+                        current: Math.min(
+                          60,
+                          40 + Math.round((count / Math.max(1, total)) * 20),
+                        ),
+                        total: 100,
+                        message: `Fetching file ${count} of ${total}: ${currentPath}...`,
+                        detail: {
+                          currentItem: count,
+                          totalItems: total,
+                          currentItemName: currentPath,
+                        },
+                      },
+                    });
+                  }
+                },
+              },
+            );
+
+            if (!fetchResult.success) {
+              const remainingMs =
+                INGESTION_TIMEOUT_MS - (Date.now() - startedAt);
+              const canFallbackToTarball =
+                ("authProbeFailed" in fetchResult &&
+                  fetchResult.authProbeFailed === true) ||
+                ("globalBlocked" in fetchResult &&
+                  fetchResult.globalBlocked === true &&
+                  remainingMs >= TARBALL_FALLBACK_MIN_REMAINING_MS &&
+                  discoveredBlobCount < TARBALL_FALLBACK_MAX_BLOBS);
+
+              if (canFallbackToTarball) {
+                usedTarballFallback = true;
+              } else {
+                const mappedError =
+                  fetchResult.error.code === "ABORTED" &&
+                  timeoutController.signal.aborted &&
+                  !req.signal.aborted
+                    ? {
+                        code: "TIMEOUT" as const,
+                        message:
+                          "Repository analysis timed out after 30 seconds. Try a smaller repository or retry.",
+                      }
+                    : fetchResult.error;
+                safeEnqueue({
+                  phase: "error",
+                  error: mappedError,
+                });
+                safeClose();
+                return;
+              }
+            } else {
+              extractionFiles = fetchResult.data.files;
+              extractionConfigFiles = fetchResult.data.configFiles;
+              extractionTsconfigContent = mergeWorkspaceTsconfig(
+                extractionConfigFiles,
+                plan.primaryPackageKey,
+              );
+            }
+          }
+        }
+
+        if (usedTarballFallback) {
+          safeEnqueue({
+            phase: "downloading_archive",
+            progress: {
+              phase: "downloading_archive",
+              current: 30,
+              total: 100,
+              message: `Downloading archive for ${owner}/${repo} (${targetBranch})...`,
+            },
+          });
+
+          const archiveResult = await fetchTarballArchive(
+            owner,
+            repo,
+            targetBranch,
+            {
+              token: effectiveToken,
+              signal: timeoutController.signal,
+            },
+          );
+
+          if (!archiveResult.success) {
+            safeEnqueue({
+              phase: "error",
+              error: archiveResult.error,
+            });
+            safeClose();
+            return;
+          }
+
+          safeEnqueue({
+            phase: "unpacking_files",
+            progress: {
+              phase: "unpacking_files",
+              current: 40,
+              total: 100,
+              message: "Unpacking archive and prioritizing source files...",
+            },
+          });
+
+          const extraction = await unpackRepositoryTarball(archiveResult.data, {
+            maxFiles: 200,
+            includeNonSourceFiles: false,
+            onProgress: (count, currentPath) => {
+              const now = Date.now();
+              if (now - lastProgressEmitTime >= PROGRESS_THROTTLE_MS) {
+                lastProgressEmitTime = now;
+                safeEnqueue({
+                  phase: "unpacking_files",
+                  progress: {
+                    phase: "unpacking_files",
+                    current: Math.min(60, 40 + Math.round((count / 200) * 20)),
+                    total: 100,
+                    message: `Unpacking file ${count}: ${currentPath}...`,
+                    detail: {
+                      currentItem: count,
+                      currentItemName: currentPath,
+                    },
+                  },
+                });
+              }
+            },
+          });
+
+          extractionFiles = extraction.files;
+          extractionTsconfigContent = extraction.tsconfigContent;
+        }
+
+        if (extractionFiles.length === 0) {
           safeEnqueue({
             phase: "error",
             error: {
@@ -338,22 +548,22 @@ export async function POST(req: NextRequest): Promise<Response> {
             phase: "parsing_ast",
             current: 65,
             total: 100,
-            message: `Parsing abstract syntax tree for ${extraction.files.length} files...`,
+            message: `Parsing abstract syntax tree for ${extractionFiles.length} files...`,
             detail: {
               currentItem: 0,
-              totalItems: extraction.files.length,
+              totalItems: extractionFiles.length,
             },
           },
         });
 
         const parsedData = parseRepositoryAst(
-          extraction.files,
+          extractionFiles,
           {
             ...repoInfo,
             defaultBranch: targetBranch,
             commitSha: upstreamCommitSha,
           },
-          extraction.tsconfigContent,
+          extractionTsconfigContent,
           (currentItem, totalItems, currentItemName) => {
             const now = Date.now();
             if (
@@ -386,7 +596,15 @@ export async function POST(req: NextRequest): Promise<Response> {
           Object.keys(parsedData.graph.files).length +
           Object.keys(parsedData.graph.directories).length +
           Object.keys(parsedData.graph.symbols).length;
-        const fileCount = extraction.files.length;
+        const fileCount = extractionFiles.length;
+
+        const mergedFileSources: Record<string, string> = {
+          ...parsedData.fileSources,
+        };
+        for (const configFile of extractionConfigFiles) {
+          mergedFileSources[createFileId(normalizeFilePath(configFile.path))] =
+            configFile.content;
+        }
 
         // Phase 5: Complete
         safeEnqueue({
@@ -412,7 +630,7 @@ export async function POST(req: NextRequest): Promise<Response> {
                 commitSha: upstreamCommitSha,
               },
             },
-            fileSources: parsedData.fileSources,
+            fileSources: Object.freeze(mergedFileSources),
           },
         });
 

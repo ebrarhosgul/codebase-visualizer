@@ -13,6 +13,9 @@ vi.mock("@/lib/github", async () => {
     fetchRepoMetadata: vi.fn(),
     fetchBranchCommitSha: vi.fn(),
     fetchTarballArchive: vi.fn(),
+    fetchRepositoryTree: vi.fn(),
+    expandTruncatedTree: vi.fn(),
+    fetchSelectedFiles: vi.fn(),
   };
 });
 
@@ -115,21 +118,40 @@ describe("POST /api/ingest route handler", () => {
       data: "sha123",
     });
 
-    vi.mocked(github.fetchTarballArchive).mockResolvedValue({
+    vi.mocked(github.fetchRepositoryTree).mockResolvedValue({
       success: true,
-      data: new ArrayBuffer(10),
+      data: {
+        entries: [
+          {
+            path: "src/index.ts",
+            sha: "blob-1",
+            type: "blob",
+            mode: "100644",
+            size: 30,
+          },
+        ],
+        truncated: false,
+        expandedSubtrees: [],
+        treeRequestsUsed: 1,
+      },
     });
 
-    vi.mocked(parser.unpackRepositoryTarball).mockResolvedValue({
-      files: [
-        {
-          path: "src/index.ts",
-          content: 'export const hello = "world";',
-          sizeBytes: 30,
-        },
-      ],
-      totalFilesFound: 1,
-      wasCapped: false,
+    vi.mocked(github.fetchSelectedFiles).mockResolvedValue({
+      success: true,
+      data: {
+        files: [
+          {
+            path: "src/index.ts",
+            content: 'export const hello = "world";',
+            sizeBytes: 30,
+          },
+        ],
+        configFiles: [],
+        totalFilesFound: 1,
+        wasCapped: false,
+        failedPaths: [],
+        strategy: "selective",
+      },
     });
 
     vi.mocked(parser.parseRepositoryAst).mockReturnValue({
@@ -173,8 +195,9 @@ describe("POST /api/ingest route handler", () => {
     expect(res.status).toBe(200);
 
     const text = await res.text();
-    // fetchTarballArchive SHOULD have been called because forceFresh was true
-    expect(github.fetchTarballArchive).toHaveBeenCalled();
+    // fetchRepositoryTree and fetchSelectedFiles SHOULD have been called because forceFresh was true
+    expect(github.fetchRepositoryTree).toHaveBeenCalled();
+    expect(github.fetchSelectedFiles).toHaveBeenCalled();
     expect(text).toContain('"phase":"complete"');
     expect(text).not.toContain('"cached":true');
   });
@@ -199,6 +222,34 @@ describe("POST /api/ingest route handler", () => {
       data: "sha123",
     });
 
+    vi.mocked(github.fetchRepositoryTree).mockResolvedValue({
+      success: true,
+      data: {
+        entries: [{ path: "src/index.ts", sha: "b1", type: "blob", size: 20 }],
+        truncated: false,
+        expandedSubtrees: [],
+        treeRequestsUsed: 1,
+      },
+    });
+
+    vi.mocked(github.fetchSelectedFiles).mockResolvedValue({
+      success: true,
+      data: {
+        files: [
+          {
+            path: "src/index.ts",
+            content: "export const a = 1;",
+            sizeBytes: 19,
+          },
+        ],
+        configFiles: [],
+        totalFilesFound: 1,
+        wasCapped: false,
+        failedPaths: [],
+        strategy: "selective",
+      },
+    });
+
     vi.mocked(github.fetchTarballArchive).mockResolvedValue({
       success: true,
       data: new ArrayBuffer(10),
@@ -208,6 +259,31 @@ describe("POST /api/ingest route handler", () => {
       files: [],
       totalFilesFound: 0,
       wasCapped: false,
+    });
+
+    vi.mocked(parser.parseRepositoryAst).mockReturnValue({
+      graph: {
+        schemaVersion: 1,
+        repository: {
+          id: "repo:antigravity/test-repo",
+          owner: "antigravity",
+          name: "test-repo",
+          fullName: "antigravity/test-repo",
+          defaultBranch: "main",
+          commitSha: "sha123",
+          analyzedAt: new Date().toISOString(),
+          totalFiles: 1,
+          totalSymbols: 0,
+          languages: { typescript: 1 },
+          schemaVersion: 1,
+        },
+        directories: {},
+        files: {},
+        symbols: {},
+        externalModules: {},
+        edges: {},
+      },
+      fileSources: { "file:src/index.ts": "export const a = 1;" },
     });
 
     const req = new NextRequest("http://localhost:3000/api/ingest", {
@@ -221,7 +297,9 @@ describe("POST /api/ingest route handler", () => {
       }),
     });
 
-    await POST(req);
+    const res = await POST(req);
+    const text = await res.text();
+    expect(text).toContain('"phase":"complete"');
 
     // fetchRepoMetadata should receive decrypted token
     expect(github.fetchRepoMetadata).toHaveBeenCalledWith(
@@ -287,6 +365,16 @@ describe("POST /api/ingest route handler", () => {
     vi.mocked(github.fetchBranchCommitSha).mockResolvedValue({
       success: true,
       data: "sha-fresh",
+    });
+
+    vi.mocked(github.fetchRepositoryTree).mockResolvedValue({
+      success: true,
+      data: {
+        entries: [],
+        truncated: false,
+        expandedSubtrees: [],
+        treeRequestsUsed: 1,
+      },
     });
 
     vi.mocked(github.fetchTarballArchive).mockResolvedValue({
@@ -426,5 +514,583 @@ describe("POST /api/ingest route handler", () => {
         vi.unstubAllEnvs();
       }
     });
+  });
+
+  it("expands truncated trees, merges config files into fileSources, and falls back to tarball on global raw blocking", async () => {
+    vi.mocked(github.fetchRepoMetadata).mockResolvedValue({
+      success: true,
+      data: {
+        owner: "vercel",
+        name: "next.js",
+        fullName: "vercel/next.js",
+        defaultBranch: "canary",
+        commitSha: "sha-canary",
+        isPrivate: false,
+      },
+    });
+
+    vi.mocked(github.fetchBranchCommitSha).mockResolvedValue({
+      success: true,
+      data: "sha-canary",
+    });
+
+    vi.mocked(github.fetchRepositoryTree).mockResolvedValue({
+      success: true,
+      data: {
+        entries: [],
+        truncated: true,
+        expandedSubtrees: [],
+        treeRequestsUsed: 1,
+      },
+    });
+
+    vi.mocked(github.expandTruncatedTree).mockResolvedValue({
+      success: true,
+      data: {
+        entries: [
+          {
+            path: "packages/next/src/index.ts",
+            sha: "b1",
+            type: "blob",
+            size: 20,
+          },
+          { path: "tsconfig.json", sha: "b2", type: "blob", size: 20 },
+        ],
+        truncated: true,
+        expandedSubtrees: ["packages"],
+        treeRequestsUsed: 3,
+      },
+    });
+
+    vi.mocked(github.fetchSelectedFiles).mockResolvedValue({
+      success: false,
+      globalBlocked: true,
+      error: { code: "RATE_LIMITED", message: "CDN rate limited" },
+    });
+
+    vi.mocked(github.fetchTarballArchive).mockResolvedValue({
+      success: true,
+      data: new ArrayBuffer(10),
+    });
+
+    vi.mocked(parser.unpackRepositoryTarball).mockResolvedValue({
+      files: [
+        {
+          path: "packages/next/src/index.ts",
+          content: "export const a = 1;",
+          sizeBytes: 19,
+        },
+      ],
+      totalFilesFound: 1,
+      wasCapped: false,
+    });
+
+    vi.mocked(parser.parseRepositoryAst).mockReturnValue({
+      graph: {
+        schemaVersion: 1,
+        repository: {
+          id: "repo:vercel/next.js",
+          owner: "vercel",
+          name: "next.js",
+          fullName: "vercel/next.js",
+          defaultBranch: "canary",
+          commitSha: "sha-canary",
+          analyzedAt: new Date().toISOString(),
+          totalFiles: 1,
+          totalSymbols: 0,
+          languages: { typescript: 1 },
+          schemaVersion: 1,
+        },
+        directories: {},
+        files: {},
+        symbols: {},
+        externalModules: {},
+        edges: {},
+      },
+      fileSources: { "file:packages/next/src/index.ts": "export const a = 1;" },
+    });
+
+    const req = new NextRequest("http://localhost:3000/api/ingest", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        repositoryUrl: "https://github.com/vercel/next.js",
+      }),
+    });
+
+    const res = await POST(req);
+    const text = await res.text();
+    expect(github.expandTruncatedTree).toHaveBeenCalled();
+    expect(github.fetchTarballArchive).toHaveBeenCalled();
+    expect(text).toContain('"phase":"complete"');
+  });
+
+  it("merges selective configFiles into fileSources and passes merged tsconfig to parseRepositoryAst", async () => {
+    vi.mocked(github.fetchRepoMetadata).mockResolvedValue({
+      success: true,
+      data: {
+        owner: "acme",
+        name: "core",
+        fullName: "acme/core",
+        defaultBranch: "main",
+        commitSha: "sha-1",
+        isPrivate: false,
+      },
+    });
+    vi.mocked(github.fetchBranchCommitSha).mockResolvedValue({
+      success: true,
+      data: "sha-1",
+    });
+    vi.mocked(github.fetchRepositoryTree).mockResolvedValue({
+      success: true,
+      data: {
+        entries: [
+          {
+            path: "packages/core/src/index.ts",
+            sha: "b1",
+            type: "blob",
+            size: 20,
+          },
+          {
+            path: "packages/core/tsconfig.json",
+            sha: "b2",
+            type: "blob",
+            size: 40,
+          },
+        ],
+        truncated: false,
+        expandedSubtrees: [],
+        treeRequestsUsed: 1,
+      },
+    });
+    vi.mocked(github.fetchSelectedFiles).mockResolvedValue({
+      success: true,
+      data: {
+        files: [
+          {
+            path: "packages/core/src/index.ts",
+            content: "export const x = 1;",
+            sizeBytes: 19,
+          },
+        ],
+        configFiles: [
+          {
+            path: "packages/core/tsconfig.json",
+            content: `{"compilerOptions":{"paths":{"@core/*":["./src/*"]}}}`,
+            sizeBytes: 54,
+          },
+        ],
+        totalFilesFound: 1,
+        wasCapped: false,
+        failedPaths: [],
+        strategy: "selective",
+      },
+    });
+    vi.mocked(parser.parseRepositoryAst).mockReturnValue({
+      graph: {
+        schemaVersion: 1,
+        repository: {
+          id: "repo:acme/core",
+          owner: "acme",
+          name: "core",
+          fullName: "acme/core",
+          defaultBranch: "main",
+          commitSha: "sha-1",
+          analyzedAt: new Date().toISOString(),
+          totalFiles: 1,
+          totalSymbols: 0,
+          languages: { typescript: 1 },
+          schemaVersion: 1,
+        },
+        directories: {},
+        files: {},
+        symbols: {},
+        externalModules: {},
+        edges: {},
+      },
+      fileSources: { "file:packages/core/src/index.ts": "export const x = 1;" },
+    });
+
+    const req = new NextRequest("http://localhost:3000/api/ingest", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ repositoryUrl: "https://github.com/acme/core" }),
+    });
+    const res = await POST(req);
+    const text = await res.text();
+
+    expect(text).toContain('"phase":"complete"');
+    expect(text).toContain("file:packages/core/tsconfig.json");
+    expect(parser.parseRepositoryAst).toHaveBeenCalledWith(
+      expect.any(Array),
+      expect.any(Object),
+      expect.stringContaining("packages/core/src/*"),
+      expect.any(Function),
+    );
+  });
+
+  it("fails with PARSE_FAILED without tarball fallback when untruncated tree has zero source files", async () => {
+    vi.mocked(github.fetchRepoMetadata).mockResolvedValue({
+      success: true,
+      data: {
+        owner: "acme",
+        name: "docs-only",
+        fullName: "acme/docs-only",
+        defaultBranch: "main",
+        commitSha: "sha-docs",
+        isPrivate: false,
+      },
+    });
+    vi.mocked(github.fetchBranchCommitSha).mockResolvedValue({
+      success: true,
+      data: "sha-docs",
+    });
+    vi.mocked(github.fetchRepositoryTree).mockResolvedValue({
+      success: true,
+      data: {
+        entries: [{ path: "README.md", sha: "b1", type: "blob", size: 20 }],
+        truncated: false,
+        expandedSubtrees: [],
+        treeRequestsUsed: 1,
+      },
+    });
+
+    const req = new NextRequest("http://localhost:3000/api/ingest", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        repositoryUrl: "https://github.com/acme/docs-only",
+      }),
+    });
+    const res = await POST(req);
+    const text = await res.text();
+
+    expect(text).toContain('"code":"PARSE_FAILED"');
+    expect(github.fetchTarballArchive).not.toHaveBeenCalled();
+  });
+
+  it("refuses tarball fallback on globalBlocked when discoveredBlobCount >= 10000, unless authProbeFailed", async () => {
+    const hugeEntries = Array.from({ length: 10000 }, (_, i) => ({
+      path: `src/f${i}.ts`,
+      sha: `b${i}`,
+      type: "blob" as const,
+      size: 10,
+    }));
+
+    vi.mocked(github.fetchRepoMetadata).mockResolvedValue({
+      success: true,
+      data: {
+        owner: "acme",
+        name: "huge",
+        fullName: "acme/huge",
+        defaultBranch: "main",
+        commitSha: "sha-huge",
+        isPrivate: false,
+      },
+    });
+    vi.mocked(github.fetchBranchCommitSha).mockResolvedValue({
+      success: true,
+      data: "sha-huge",
+    });
+    vi.mocked(github.fetchRepositoryTree).mockResolvedValue({
+      success: true,
+      data: {
+        entries: hugeEntries,
+        truncated: false,
+        expandedSubtrees: [],
+        treeRequestsUsed: 1,
+      },
+    });
+
+    // 1. globalBlocked without authProbeFailed -> refuses tarball fallback
+    vi.mocked(github.fetchSelectedFiles).mockResolvedValueOnce({
+      success: false,
+      globalBlocked: true,
+      error: { code: "RATE_LIMITED", message: "CDN rate limited" },
+    });
+
+    const req1 = new NextRequest("http://localhost:3000/api/ingest", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ repositoryUrl: "https://github.com/acme/huge" }),
+    });
+    const text1 = await (await POST(req1)).text();
+    expect(text1).toContain('"code":"RATE_LIMITED"');
+    expect(github.fetchTarballArchive).not.toHaveBeenCalled();
+
+    // 2. authProbeFailed: true -> overrides blob cap and falls back to tarball
+    vi.mocked(github.fetchSelectedFiles).mockResolvedValueOnce({
+      success: false,
+      globalBlocked: true,
+      authProbeFailed: true,
+      error: { code: "REPO_NOT_FOUND", message: "Probe failed" },
+    });
+    vi.mocked(github.fetchTarballArchive).mockResolvedValueOnce({
+      success: true,
+      data: new ArrayBuffer(10),
+    });
+    vi.mocked(parser.unpackRepositoryTarball).mockResolvedValueOnce({
+      files: [
+        { path: "src/f0.ts", content: "export const a = 1;", sizeBytes: 19 },
+      ],
+      totalFilesFound: 1,
+      wasCapped: false,
+    });
+    vi.mocked(parser.parseRepositoryAst).mockReturnValueOnce({
+      graph: {
+        schemaVersion: 1,
+        repository: {
+          id: "repo:acme/huge",
+          owner: "acme",
+          name: "huge",
+          fullName: "acme/huge",
+          defaultBranch: "main",
+          commitSha: "sha-huge",
+          analyzedAt: new Date().toISOString(),
+          totalFiles: 1,
+          totalSymbols: 0,
+          languages: { typescript: 1 },
+          schemaVersion: 1,
+        },
+        directories: {},
+        files: {},
+        symbols: {},
+        externalModules: {},
+        edges: {},
+      },
+      fileSources: { "file:src/f0.ts": "export const a = 1;" },
+    });
+
+    const req2 = new NextRequest("http://localhost:3000/api/ingest", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ repositoryUrl: "https://github.com/acme/huge" }),
+    });
+    const text2 = await (await POST(req2)).text();
+    expect(github.fetchTarballArchive).toHaveBeenCalled();
+    expect(text2).toContain('"phase":"complete"');
+  });
+
+  it("falls back to tarball when fetchRepositoryTree returns 5xx or truncated tree yields zero source files, and emits unpacking_files progress", async () => {
+    vi.mocked(github.fetchRepoMetadata).mockResolvedValue({
+      success: true,
+      data: {
+        owner: "acme",
+        name: "fallback",
+        fullName: "acme/fallback",
+        defaultBranch: "main",
+        commitSha: "sha-fb",
+      },
+    });
+    vi.mocked(github.fetchBranchCommitSha).mockResolvedValue({
+      success: true,
+      data: "sha-fb",
+    });
+    vi.mocked(github.fetchRepositoryTree).mockResolvedValueOnce({
+      success: false,
+      error: { code: "PARSE_FAILED", message: "GitHub 502" },
+    });
+    vi.mocked(github.fetchTarballArchive).mockResolvedValue({
+      success: true,
+      data: new ArrayBuffer(16),
+    });
+    vi.mocked(parser.unpackRepositoryTarball).mockResolvedValue({
+      files: [
+        { path: "src/index.ts", content: "export const x = 1;", sizeBytes: 19 },
+      ],
+      totalFilesFound: 1,
+      wasCapped: false,
+    });
+    vi.mocked(parser.parseRepositoryAst).mockReturnValue({
+      graph: {
+        schemaVersion: 1,
+        repository: {
+          id: "repo:acme/fallback",
+          owner: "acme",
+          name: "fallback",
+          fullName: "acme/fallback",
+          defaultBranch: "main",
+          commitSha: "sha-fb",
+          analyzedAt: new Date().toISOString(),
+          totalFiles: 1,
+          totalSymbols: 0,
+          languages: { typescript: 1 },
+          schemaVersion: 1,
+        },
+        directories: {},
+        files: {},
+        symbols: {},
+        externalModules: {},
+        edges: {},
+      },
+      fileSources: { "file:src/index.ts": "export const x = 1;" },
+    });
+
+    const req1 = new NextRequest("http://localhost:3000/api/ingest", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        repositoryUrl: "https://github.com/acme/fallback",
+      }),
+    });
+    const text1 = await (await POST(req1)).text();
+    expect(github.fetchTarballArchive).toHaveBeenCalledTimes(1);
+    expect(text1).toContain('"phase":"complete"');
+
+    // Truncated tree with 0 eligible source files also falls back to tarball
+    vi.mocked(github.fetchRepositoryTree).mockResolvedValueOnce({
+      success: true,
+      data: {
+        entries: [{ path: "README.md", sha: "r1", type: "blob", size: 10 }],
+        truncated: true,
+        expandedSubtrees: [],
+        treeRequestsUsed: 1,
+      },
+    });
+    vi.mocked(github.expandTruncatedTree).mockResolvedValueOnce({
+      success: true,
+      data: {
+        entries: [{ path: "README.md", sha: "r1", type: "blob", size: 10 }],
+        truncated: true,
+        expandedSubtrees: ["packages"],
+        treeRequestsUsed: 2,
+      },
+    });
+    const req2 = new NextRequest("http://localhost:3000/api/ingest", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        repositoryUrl: "https://github.com/acme/fallback",
+      }),
+    });
+    const text2 = await (await POST(req2)).text();
+    expect(github.fetchTarballArchive).toHaveBeenCalledTimes(2);
+    expect(text2).toContain('"phase":"complete"');
+  });
+
+  it("streams PARSE_FAILED when fetchSelectedFiles fails and emits currentItem/totalItems progress", async () => {
+    vi.mocked(github.fetchRepoMetadata).mockResolvedValue({
+      success: true,
+      data: {
+        owner: "acme",
+        name: "prog",
+        fullName: "acme/prog",
+        defaultBranch: "main",
+        commitSha: "sha-p",
+      },
+    });
+    vi.mocked(github.fetchBranchCommitSha).mockResolvedValue({
+      success: true,
+      data: "sha-p",
+    });
+    vi.mocked(github.fetchRepositoryTree).mockResolvedValue({
+      success: true,
+      data: {
+        entries: [{ path: "src/index.ts", sha: "s1", type: "blob", size: 20 }],
+        truncated: false,
+        expandedSubtrees: [],
+        treeRequestsUsed: 1,
+      },
+    });
+    vi.mocked(github.fetchSelectedFiles).mockImplementationOnce(
+      async (_o, _r, _s, _p, opts) => {
+        opts?.onProgress?.(1, 1, "src/index.ts");
+        return {
+          success: false,
+          error: { code: "PARSE_FAILED", message: "Too many failures" },
+        };
+      },
+    );
+
+    const req = new NextRequest("http://localhost:3000/api/ingest", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ repositoryUrl: "https://github.com/acme/prog" }),
+    });
+    const text = await (await POST(req)).text();
+    expect(text).toContain('"currentItem":1');
+    expect(text).toContain('"totalItems":1');
+    expect(text).toContain('"code":"PARSE_FAILED"');
+  });
+
+  it("maps ABORTED from tree discovery or raw fetch to TIMEOUT when the 30s route timeout fires (covers AC-8)", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(github.fetchRepoMetadata).mockResolvedValue({
+        success: true,
+        data: {
+          owner: "acme",
+          name: "slow",
+          fullName: "acme/slow",
+          defaultBranch: "main",
+          commitSha: "sha-slow",
+        },
+      });
+      vi.mocked(github.fetchBranchCommitSha).mockResolvedValue({
+        success: true,
+        data: "sha-slow",
+      });
+
+      // 1. Timeout during fetchRepositoryTree
+      vi.mocked(github.fetchRepositoryTree).mockImplementationOnce(
+        async (_o, _r, _s, opts) =>
+          new Promise((resolve) => {
+            opts?.signal?.addEventListener("abort", () => {
+              resolve({
+                success: false,
+                error: { code: "ABORTED", message: "Aborted" },
+              });
+            });
+          }),
+      );
+
+      const req1 = new NextRequest("http://localhost:3000/api/ingest", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ repositoryUrl: "https://github.com/acme/slow" }),
+      });
+      const res1Promise = POST(req1);
+      await vi.advanceTimersByTimeAsync(30001);
+      const res1 = await res1Promise;
+      const text1 = await res1.text();
+      expect(text1).toContain('"code":"TIMEOUT"');
+
+      // 2. Timeout during fetchSelectedFiles
+      vi.mocked(github.fetchRepositoryTree).mockResolvedValueOnce({
+        success: true,
+        data: {
+          entries: [
+            { path: "src/index.ts", sha: "s1", type: "blob", size: 20 },
+          ],
+          truncated: false,
+          expandedSubtrees: [],
+          treeRequestsUsed: 1,
+        },
+      });
+      vi.mocked(github.fetchSelectedFiles).mockImplementationOnce(
+        async (_o, _r, _s, _p, opts) =>
+          new Promise((resolve) => {
+            opts?.signal?.addEventListener("abort", () => {
+              resolve({
+                success: false,
+                error: { code: "ABORTED", message: "Aborted" },
+              });
+            });
+          }),
+      );
+
+      const req2 = new NextRequest("http://localhost:3000/api/ingest", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ repositoryUrl: "https://github.com/acme/slow" }),
+      });
+      const res2Promise = POST(req2);
+      await vi.advanceTimersByTimeAsync(30001);
+      const res2 = await res2Promise;
+      const text2 = await res2.text();
+      expect(text2).toContain('"code":"TIMEOUT"');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -232,4 +232,23 @@ describe("tar-extractor", () => {
     expect(result.totalFilesFound).toBe(2);
     expect(result.wasCapped).toBe(false);
   });
+
+  it("delegates exclusions to isExcludedPath, keeping packages/*/src/build while skipping noise", async () => {
+    const archive = await buildArchive([
+      {
+        name: "packages/next/src/build/index.ts",
+        content: "export const build = 1;",
+      },
+      { name: "packages/next/dist/index.js", content: "module.exports = {};" },
+      { name: "examples/basic/index.ts", content: "export const ex = 1;" },
+      { name: "node_modules/pkg/index.js", content: "module.exports = {};" },
+    ]);
+
+    const result = await unpackRepositoryTarball(archive, 50);
+    const paths = result.files.map((f) => f.path);
+    expect(paths).toContain("packages/next/src/build/index.ts");
+    expect(paths).not.toContain("packages/next/dist/index.js");
+    expect(paths).not.toContain("examples/basic/index.ts");
+    expect(paths).not.toContain("node_modules/pkg/index.js");
+  });
 });

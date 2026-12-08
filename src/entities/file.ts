@@ -111,3 +111,66 @@ export function isBinaryFile(path: string): boolean {
   const ext = path.slice(dotIndex).toLowerCase();
   return BINARY_EXTENSIONS.has(ext);
 }
+
+const SYNTHETIC_FILE_ENCODER = new TextEncoder();
+
+/**
+ * Maps a file path to a human/Monaco language identifier.
+ */
+export function getLanguageForPath(filePath: string): string {
+  if (filePath.endsWith(".tsx") || filePath.endsWith(".ts")) {
+    return "typescript";
+  }
+  if (
+    filePath.endsWith(".jsx") ||
+    filePath.endsWith(".js") ||
+    filePath.endsWith(".mjs") ||
+    filePath.endsWith(".cjs")
+  ) {
+    return "javascript";
+  }
+  if (filePath.endsWith(".json")) {
+    return "json";
+  }
+  if (filePath.endsWith(".css")) {
+    return "css";
+  }
+  if (filePath.endsWith(".html")) {
+    return "html";
+  }
+  if (filePath.endsWith(".md")) {
+    return "markdown";
+  }
+  return "plaintext";
+}
+
+/**
+ * Constructs a synthetic FileNode for non-graph files stored in `fileSources`
+ * (such as workspace `tsconfig.json` or `package.json` configuration files).
+ */
+export function createSyntheticFileNode(
+  fileId: string,
+  content: string,
+): FileNode {
+  const path = fileId.startsWith("file:")
+    ? fileId.slice("file:".length)
+    : fileId;
+  const lastSlash = path.lastIndexOf("/");
+  const name = lastSlash >= 0 ? path.slice(lastSlash + 1) : path;
+  const dotIdx = name.lastIndexOf(".");
+  const extension = dotIdx >= 0 ? name.slice(dotIdx) : "";
+  const dirPath = lastSlash >= 0 ? path.slice(0, lastSlash) : ".";
+  return {
+    id: fileId.startsWith("file:") ? fileId : `file:${path}`,
+    path,
+    name,
+    extension,
+    language: getLanguageForPath(path),
+    sizeBytes: SYNTHETIC_FILE_ENCODER.encode(content).byteLength,
+    lineCount: content.split("\n").length,
+    directoryId: `dir:${dirPath}`,
+    symbolIds: [],
+    importIds: [],
+    exportIds: [],
+  };
+}

@@ -913,4 +913,36 @@ describe("CodeViewer", () => {
 
     expect(screen.getByText("Copied!")).toBeInTheDocument();
   });
+
+  it("renders non-graph workspace config files from fileSources when selected (AC-4)", () => {
+    const mockGraph = {
+      schemaVersion: 1,
+      repository: {
+        id: "repo:test/repo",
+        owner: "test",
+        name: "repo",
+        fullName: "test/repo",
+        defaultBranch: "main",
+        commitSha: "sha1",
+        analyzedAt: new Date().toISOString(),
+        totalFiles: 0,
+        totalSymbols: 0,
+        languages: {},
+        schemaVersion: 1,
+      },
+      directories: {},
+      files: {},
+      symbols: {},
+      externalModules: {},
+      edges: {},
+    } as unknown as CodebaseGraph;
+
+    useGraphStore.getState().setGraph(mockGraph, {
+      "file:tsconfig.json": '{ "compilerOptions": { "strict": true } }',
+    });
+    useGraphStore.getState().selectNode("file:tsconfig.json");
+
+    render(<CodeViewer />);
+    expect(screen.getByText("tsconfig.json")).toBeInTheDocument();
+  });
 });

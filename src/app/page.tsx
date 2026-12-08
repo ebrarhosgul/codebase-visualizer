@@ -12,6 +12,7 @@ import { TracePanel } from "@/components/trace/trace-panel";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 import { useGraphStore } from "@/stores/graph-store";
 import { DeepLinkingSync } from "@/hooks/use-deep-linking";
+import { createSyntheticFileNode } from "@/entities";
 
 export default function Home(): React.JSX.Element {
   const [fileFilter, setFileFilter] = useState("");
@@ -25,6 +26,7 @@ export default function Home(): React.JSX.Element {
   );
 
   const graph = useGraphStore((state) => state.graph);
+  const fileSources = useGraphStore((state) => state.fileSources);
   const repository = graph?.repository ?? null;
   const selectedFileId = useGraphStore((state) => state.selectedFileId);
   const selectNode = useGraphStore((state) => state.selectNode);
@@ -35,9 +37,20 @@ export default function Home(): React.JSX.Element {
     setToastMessage(msg);
   }, []);
 
-  const allFiles = useMemo(
-    () => (graph?.files ? Object.values(graph.files) : []),
-    [graph],
+  const allFiles = useMemo(() => {
+    const graphFiles = graph?.files ? Object.values(graph.files) : [];
+    if (!graph?.files) {
+      return graphFiles;
+    }
+    const extraConfigFiles = Object.entries(fileSources)
+      .filter(([fileId]) => fileId.startsWith("file:") && !graph.files[fileId])
+      .map(([fileId, content]) => createSyntheticFileNode(fileId, content));
+    return [...graphFiles, ...extraConfigFiles];
+  }, [graph, fileSources]);
+
+  const viewableFileIds = useMemo(
+    () => new Set(Object.keys(fileSources)),
+    [fileSources],
   );
 
   const handleSelectFile = useCallback(
@@ -133,6 +146,7 @@ export default function Home(): React.JSX.Element {
         searchQuery={fileFilter}
         showAllFiles={showAllFiles}
         onToggleShowAllFiles={() => setShowAllFiles((prev) => !prev)}
+        viewableFileIds={viewableFileIds}
         className="flex-1 min-h-0"
       />
     </div>

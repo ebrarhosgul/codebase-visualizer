@@ -6,7 +6,7 @@ import { FileCode, AlertTriangle, Code2, Share2, Check } from "lucide-react";
 import { useEffectiveTheme } from "@/hooks/use-effective-theme";
 import { Badge, Button } from "@/components/ui";
 import { useGraphStore, type NavigationTarget } from "@/stores/graph-store";
-import type { SymbolNode } from "@/entities";
+import { createSyntheticFileNode, type SymbolNode } from "@/entities";
 
 /**
  * Maps a file extension or path to Monaco Editor language identifier.
@@ -83,8 +83,16 @@ export function CodeViewer({ className }: CodeViewerProps): React.JSX.Element {
   const cursorDebounceRef = useRef<NodeJS.Timeout | null>(null);
   const cursorDisposableRef = useRef<{ dispose: () => void } | null>(null);
 
-  const fileNode = selectedFileId && graph ? graph.files[selectedFileId] : null;
+  const graphFileNode =
+    selectedFileId && graph ? graph.files[selectedFileId] : null;
   const sourceCode = selectedFileId ? fileSources[selectedFileId] : null;
+  const fileNode =
+    graphFileNode ??
+    (selectedFileId &&
+    selectedFileId.startsWith("file:") &&
+    typeof sourceCode === "string"
+      ? createSyntheticFileNode(selectedFileId, sourceCode)
+      : null);
 
   // Programmatic reveal and pulse decoration when activeTarget updates (AC-2)
   const revealAndHighlightLine = useCallback(

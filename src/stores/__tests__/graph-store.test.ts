@@ -1552,6 +1552,47 @@ describe("useGraphStore", () => {
       expect(state.isPathIsolated).toBe(true);
       expect(state.activeStepIndex).toBe(1);
     });
+
+    it("flushPendingDeepLink resolves non-graph config files from fileSources (AC-4)", () => {
+      const mockGraph = {
+        schemaVersion: 1,
+        repository: {
+          id: "repo:test/repo",
+          owner: "test",
+          name: "repo",
+          fullName: "test/repo",
+          defaultBranch: "main",
+          commitSha: "sha1",
+          analyzedAt: new Date().toISOString(),
+          totalFiles: 0,
+          totalSymbols: 0,
+          languages: {},
+          schemaVersion: 1,
+        },
+        directories: {},
+        files: {},
+        symbols: {},
+        externalModules: {},
+        edges: {},
+      } as unknown as import("@/entities").CodebaseGraph;
+
+      useGraphStore.getState().setGraph(mockGraph, {
+        "file:tsconfig.json": '{"compilerOptions":{}}',
+      });
+      useGraphStore.setState({
+        pendingTarget: {
+          fileId: "tsconfig.json",
+          source: "url",
+          timestamp: Date.now(),
+        },
+      });
+
+      const result = useGraphStore.getState().flushPendingDeepLink();
+      expect(result.success).toBe(true);
+      expect(useGraphStore.getState().selectedFileId).toBe(
+        "file:tsconfig.json",
+      );
+    });
   });
 
   it("reveals hidden external modules and preserves selectedFileId when navigateToTarget targets an external package", () => {
