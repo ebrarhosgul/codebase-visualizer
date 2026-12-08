@@ -25,6 +25,7 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 12 | Web Worker isolation for layout and parsing computations | Slice 8 | done |
 | 13 | Zero friction demo mode with graph heuristics | Slice 9 | done |
 | 14 | AI video explainer walkthroughs and canvas state sync | Slice 10 | done |
+| 15 | Selective monorepo ingestion and smart file prioritization | Slice 11 | in-progress |
 
 ## Foundations
 
@@ -225,6 +226,21 @@ spec [0014](../specs/0014-ai-video-explainer-walkthroughs/index.md) · code in `
 - [x] Review it: `/check review AI video explainer walkthroughs and canvas state sync`
 - [x] Document it: `/document AI video explainer walkthroughs and canvas state sync`
 
+## Slice 11: Selective monorepo ingestion and smart file prioritization
+
+### 15. Selective monorepo ingestion and smart file prioritization · in-progress
+Discover repository file trees before downloading contents, ignore nested build and noise directories anywhere in the tree, rank core source packages and entry points above examples or tests while preserving workspace config files, and fetch only the selected 200 file budget safely within GitHub rate limits. Keeps the existing parser, 200 file cap, and canvas layout unchanged so benchmark gains are directly comparable.
+**Done when:** `vercel/next.js` finishes end to end ingestion under 8 seconds (well inside the 30 second timeout) and `facebook/react` under 5 seconds with significantly lower peak memory, `vercel/next.js` selects core `packages/next/src/` files instead of examples or shallow configs, truncated tree responses and SSE progress streaming remain resilient, and a rerun of the monorepo benchmark confirms the gains alongside passing tests.
+spec [0015](../specs/0015-selective-monorepo-ingestion/index.md) · code in `src/lib/github/`, `src/lib/parser/`, `src/app/api/ingest/`
+- [x] Design it (spec): `/architect selective monorepo ingestion and smart file prioritization`
+- [ ] Build it: `/develop selective monorepo ingestion and smart file prioritization`
+  - [ ] Thin end to end selective ingestion thread: pipeline types, concurrency pool, Git Trees client, raw fetcher, and SSE route wiring (AC-1, AC-5, AC-9)
+  - [ ] Segment level exclusion and monorepo smart prioritization: nested noise filters, package/entry point scoring, soft balance, and workspace tsconfig merging (AC-2, AC-3, AC-4)
+  - [ ] Truncated tree expansion and resilience hardening: priority subtree expansion, PAT visibility gating, path sanitization, jittered retries, byte caps, and tarball fallback (AC-6, AC-7, AC-8)
+  - [ ] Test suite and monorepo benchmark rerun: Vitest unit and route coverage plus live timing and memory verification on next.js and react (AC-2, AC-3, AC-6, AC-7, AC-8, AC-10)
+- [ ] Verify it: `/check verify selective monorepo ingestion and smart file prioritization`
+- [ ] Test it: `/test selective monorepo ingestion and smart file prioritization`
+
 ## Deferred
 Out of scope for the current build pass, kept so the plan stays honest.
 - User accounts and authentication: sign in, personal repository dashboard, and cloud sync · needs a decision
@@ -241,6 +257,7 @@ Out of scope for the current build pass, kept so the plan stays honest.
 - Remove the server side demo AI branch and its rate limit tier once the zero friction demo UI has shipped and no client depends on it · from spec 0013
 - A fourth demo chip, "Entry points & dead ends", if the zero friction demo proves popular · from spec 0013
 - Opt in code editor tab and line scroll sync during video walkthrough playback · from spec 0014
+- Monorepo subpath filter and package picker UI: optional ingestion API subpath parameter and interactive workspace package selector · needs a decision
 
 ## Legend
 
