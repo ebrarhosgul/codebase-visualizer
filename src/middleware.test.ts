@@ -103,6 +103,13 @@ describe("middleware matcher", () => {
     "/_next/static/chunks/main.js",
     "/_next/image",
     "/favicon.ico",
+    "/robots.txt",
+    "/sitemap.xml",
+    "/opengraph-image",
+    "/icon.svg",
+    "/apple-icon.png",
+    "/manifest.webmanifest",
+    "/icons/android-chrome-192x192.png",
   ])("skips %s", (path) => {
     expect(pattern.test(path)).toBe(false);
   });
