@@ -26,8 +26,10 @@ export function middleware(request: NextRequest): NextResponse {
 export const config = {
   matcher: [
     {
-      // Pages only: API responses are JSON or event streams, not documents.
-      source: "/((?!api|_next/static|_next/image|favicon.ico).*)",
+      // Pages only: API responses, static assets, and metadata routes do not
+      // need per-request HTML CSP nonces.
+      source:
+        "/((?!api|_next/static|_next/image|favicon.ico|robots\\.txt|sitemap\\.xml|opengraph-image.*|icon.*|apple-icon.*|manifest\\.webmanifest|icons/).*)",
       missing: [
         { type: "header", key: "next-router-prefetch" },
         { type: "header", key: "purpose", value: "prefetch" },

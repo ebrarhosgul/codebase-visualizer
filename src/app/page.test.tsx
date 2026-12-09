@@ -4,6 +4,7 @@ import Home from "./page";
 import { useGraphStore } from "@/stores/graph-store";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 import type { CodebaseGraph } from "@/entities";
+import { FAQ_ITEMS } from "@/lib/seo/metadata";
 
 const mockReplace = vi.fn();
 let mockSearchParams = new URLSearchParams();
@@ -44,6 +45,71 @@ describe("Home Page", () => {
     expect(
       screen.getByRole("button", { name: "Analyze Repository" }),
     ).toBeInTheDocument();
+  });
+
+  it("renders the About & FAQ disclosure with all shared FAQ items in the welcome state (AC-5)", () => {
+    render(<Home />);
+
+    const disclosure = screen.getByTestId(
+      "welcome-faq-disclosure",
+    ) as HTMLDetailsElement;
+    expect(disclosure).toBeInTheDocument();
+    expect(disclosure.open).toBe(false);
+
+    const summary = screen.getByText("About & FAQ");
+    expect(summary).toBeInTheDocument();
+    fireEvent.click(summary);
+    expect(disclosure.open).toBe(true);
+
+    for (const item of FAQ_ITEMS) {
+      expect(within(disclosure).getByText(item.question)).toBeInTheDocument();
+      expect(within(disclosure).getByText(item.answer)).toBeInTheDocument();
+    }
+  });
+
+  it("hides the About & FAQ welcome disclosure when a repository is loaded (AC-5)", () => {
+    const mockGraph = {
+      schemaVersion: 1,
+      repository: {
+        id: "repo:test/repo",
+        owner: "test",
+        name: "repo",
+        fullName: "test/repo",
+        defaultBranch: "main",
+        commitSha: "sha1",
+        analyzedAt: new Date().toISOString(),
+        totalFiles: 1,
+        totalSymbols: 0,
+        languages: { typescript: 1 },
+        schemaVersion: 1,
+      },
+      directories: {},
+      files: {
+        "file:src/index.ts": {
+          id: "file:src/index.ts",
+          path: "src/index.ts",
+          name: "index.ts",
+          extension: ".ts",
+          language: "typescript",
+          sizeBytes: 128,
+          lineCount: 1,
+          directoryId: "dir:src",
+          symbolIds: [],
+          importIds: [],
+          exportIds: [],
+        },
+      },
+      symbols: {},
+      externalModules: {},
+      edges: {},
+    } as unknown as CodebaseGraph;
+
+    useGraphStore.getState().setGraph(mockGraph);
+    render(<Home />);
+
+    expect(
+      screen.queryByTestId("welcome-faq-disclosure"),
+    ).not.toBeInTheDocument();
   });
 
   it("starts on the code tab without a repository even when another tab was saved", () => {

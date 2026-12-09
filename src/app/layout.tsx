@@ -1,6 +1,12 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { Geist, Geist_Mono } from "next/font/google";
+import {
+  SITE_SEO_CONFIG,
+  buildJsonLdGraph,
+  getSiteUrl,
+  serializeJsonLd,
+} from "@/lib/seo/metadata";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -13,10 +19,33 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+const siteUrl = getSiteUrl();
+
 export const metadata: Metadata = {
-  title: "Codebase Visualizer",
-  description: "Interactive architecture maps from GitHub repositories",
+  metadataBase: new URL(siteUrl),
+  title: SITE_SEO_CONFIG.title,
+  description: SITE_SEO_CONFIG.description,
+  keywords: [...SITE_SEO_CONFIG.keywords],
+  authors: [{ name: SITE_SEO_CONFIG.authorName, url: siteUrl }],
+  creator: SITE_SEO_CONFIG.authorName,
+  alternates: {
+    canonical: "/",
+  },
+  openGraph: {
+    type: "website",
+    url: "/",
+    siteName: SITE_SEO_CONFIG.siteName,
+    title: SITE_SEO_CONFIG.title,
+    description: SITE_SEO_CONFIG.description,
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: SITE_SEO_CONFIG.title,
+    description: SITE_SEO_CONFIG.description,
+  },
 };
+
+const jsonLdPayload = serializeJsonLd(buildJsonLdGraph(siteUrl));
 
 const themeScript = `(function() {
   try {
@@ -67,6 +96,12 @@ export default async function RootLayout({
           nonce={nonce}
           suppressHydrationWarning
           dangerouslySetInnerHTML={{ __html: themeScript }}
+        />
+        <script
+          type="application/ld+json"
+          nonce={nonce}
+          suppressHydrationWarning
+          dangerouslySetInnerHTML={{ __html: jsonLdPayload }}
         />
       </head>
       <body className="min-h-screen bg-[var(--surface-canvas)] text-[var(--text-primary)] antialiased font-sans">
