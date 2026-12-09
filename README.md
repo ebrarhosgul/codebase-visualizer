@@ -1,6 +1,6 @@
 # Codebase Architecture & Dependency Graph Visualization Engine
 
-A high performance, client-first architectural exploration engine that ingests, parses, models, and visualizes complex TypeScript and JavaScript codebases. The system combines in-memory abstract syntax tree (AST) traversal, deterministic hierarchical graph layout, bidirectional code deep-linking, multi-provider streaming artificial intelligence query tracing, and local-first persistence.
+A high performance, client-first architectural exploration engine that ingests, parses, models, and visualizes complex TypeScript and JavaScript codebases. The system combines in-memory abstract syntax tree (AST) traversal, off-thread hierarchical graph layout, vertical node and path isolation, bidirectional code deep-linking, zero-friction browser-side heuristic Q&A with multi-provider BYOK streaming AI, and local-first persistence.
 
 ---
 
@@ -10,11 +10,11 @@ The engine transforms unstructured source repositories into canonical, queryable
 
 The architecture is composed of six core systems:
 
-1. **Ingestion & Archive Pipeline**: Streams repository archives from GitHub using minimal API quotas, unpacks compressed tarballs in memory, filters irrelevant assets, and prepares source files for compilation.
+1. **Selective Tree-First Ingestion Pipeline**: Discovers repository structure in a single Git Trees API call, prioritizes architecture-relevant packages and files before download, filters generated/vendor and oversized assets, and fetches selected source files over bounded-concurrency raw HTTP requests.
 2. **Abstract Syntax Tree Extraction Engine**: Evaluates codebases in an isolated virtual filesystem via `ts-morph`, resolving TypeScript path mappings and extracting high-fidelity entity declarations with exact character and line coordinates.
-3. **Graph Modeling & Layout Computation**: Builds an immutable, typed domain model with deterministic identity schemes, classifies files into architectural layers, detects cyclic relationships, and computes collision-free Cartesian positions through Dagre.
+3. **Graph Modeling, Worker Layout & Isolation**: Builds an immutable, typed domain model with deterministic identity schemes, classifies files into architectural layers, detects cyclic relationships, computes collision-free Cartesian positions off-thread via a Dagre Web Worker, bundles base map cross-group edges, and provides vertical node and path isolation views.
 4. **Bidirectional Deep-Linking Bridge**: Synchronizes viewport selections between a virtualized React Flow canvas and a Monaco Editor instance through a dual-guard concurrency lock preventing cursor feedback loops.
-5. **Streaming LLM Query & Path Tracing Layer**: Provides a provider-agnostic artificial intelligence bridge (Claude, OpenAI, Gemini, and local Demo) communicating over Server-Sent Events (SSE) to trace dependency chains and explain architectural boundaries with circuit-breaker fallbacks.
+5. **Browser-Side Demo Heuristics & Streaming LLM Layer**: Provides a zero-friction local Demo Mode powered by a single-pass `HeuristicIndex` in the browser, alongside a provider-agnostic BYOK bridge (Gemini, OpenAI, Claude) communicating over Server-Sent Events (SSE) with circuit-breaker fallbacks.
 6. **Local-First Persistence & Caching Engine**: Manages client-side storage in IndexedDB with commit-hash verification, atomic LRU cache eviction, and seamless offline failover.
 
 ---
@@ -24,36 +24,47 @@ The architecture is composed of six core systems:
 ### Ingestion & AST Parsing
 
 ```
-GitHub Archive Tarball (.tar.gz)
+GitHub Git Trees API (/git/trees/{sha}?recursive=1)
            │
            ▼
-[fetchTarballArchive] (1 API quota point, streaming buffer)
+[fetchRepositoryTree] / [expandTruncatedTree] (1 API quota point for discovery)
            │
            ▼
-[unpackRepositoryTarball] (node:zlib + tar-stream)
-  ├── Excludes non-source artifacts (node_modules, .git, dist, coverage)
-  ├── Enforces MAX_INDIVIDUAL_FILE_BYTES (1 MB safety limit)
-  └── Scores file depth: root and src/ prioritized first
+[selectPrioritizedFiles] (src/lib/parser/file-prioritizer.ts)
+  ├── Excludes non-architecture segments (node_modules, dist, build, examples,
+  │   fixtures, compiled, generated, __generated__, vendor) & minified bundles
+  ├── Enforces 200 KB pre-download source cap (MAX_SOURCE_FILE_BYTES; configs exempt)
+  └── Prioritizes core monorepo packages & entry points (maxFiles: 200, configs: 10)
            │
            ▼
-[extractPathAliases] (Parses tsconfig.json compilerOptions.paths & baseUrl)
+[fetchSelectedFiles] (src/lib/github/raw-fetcher.ts, concurrency: 20)
+  └── Rate-limit-safe raw file fetching with per-file timeout & retry backoff
            │
            ▼
-[parseRepositoryAst] (ts-morph in-memory Project)
+[mergeWorkspaceTsconfig] & [extractPathAliases] (Workspace + root tsconfig/jsconfig)
+           │
+           ▼
+[parseRepositoryAst] (ts-morph in-memory Project on POST /api/ingest)
   ├── Extracts SourceFile, DirectoryNode, FileNode, and SymbolNode records
   ├── Resolves module specifiers against aliases and relative paths
   └── Emits typed GraphEdge entities (file_import, re_export)
 ```
 
-#### GitHub Tarball Extraction
+#### Selective Tree-First Ingestion
 
-Repository ingestion bypasses recursive GitHub Git Trees API calls, which exhaust rate limits on large projects. Instead, `fetchTarballArchive` (`src/lib/github/client.ts`) requests a compressed archive tarball from `/repos/{owner}/{repo}/tarball/{branch}` in a single HTTP request consuming exactly 1 rate-limit point.
+Instead of downloading and decompressing entire repository archives, `POST /api/ingest` discovers the file tree upfront via `fetchRepositoryTree` (`src/lib/github/tree-client.ts`) in a single GitHub Git Trees API request (`?recursive=1`), with `expandTruncatedTree` handling oversized truncated trees when needed.
 
-The in-memory extractor `unpackRepositoryTarball` (`src/lib/parser/tar-extractor.ts`) decodes the stream using `createGunzip()` and `tar-stream`. It filters ignored prefixes (`node_modules/`, `.git/`, `.next/`, `dist/`, `build/`, `coverage/`, `.turbo/`, `.github/`, `.vscode/`), strips the dynamic root folder injected by GitHub, rejects single files exceeding 1 MB (`MAX_INDIVIDUAL_FILE_BYTES`), and prioritizes files using `calculateFileDepthScore` so that root configuration and `src/` modules take precedence if collection caps are met.
+Before downloading any source bytes, `selectPrioritizedFiles` (`src/lib/parser/file-prioritizer.ts`) filters and ranks candidates directly from tree metadata:
+
+- **Segment & Pattern Exclusions**: Strips non-architecture directories by path segment (`node_modules`, `.git`, `dist`, `build`, `out`, `examples`, `fixtures`, `compiled`, `generated`, `__generated__`, `vendor`, `tests`, `docs`, `benchmarks`) alongside minified and pre-bundled file patterns.
+- **Pre-Download Size Cap**: Rejects individual source blobs over `200 KB` (`MAX_SOURCE_FILE_BYTES`) before fetching, avoiding massive auto-generated lookup tables and compiled bundles while keeping configuration files (`tsconfig.json`, `package.json`, etc.) exempt up to `1 MB` (`MAX_TREE_BLOB_SIZE_BYTES`).
+- **Architecture-First Monorepo Prioritization**: Groups candidates by workspace package (`packages/*`, `apps/*`, `libs/*`), allocates the primary package share ahead of sibling packages, and ranks entry points and core `src/` modules within the `maxFiles: 200` source budget (plus up to 10 workspace config files).
+
+`fetchSelectedFiles` (`src/lib/github/raw-fetcher.ts`) then downloads only the selected files using `runWithConcurrency` (`src/lib/github/concurrency.ts`, `DEFAULT_FETCH_CONCURRENCY = 20`) with a 4,000 ms per-file timeout, retry backoff, and `raw.githubusercontent.com` fetching for public repositories so individual file downloads consume zero GitHub REST API rate-limit quota.
 
 #### Path Alias Resolution
 
-Import resolution must adhere to compiler configurations. `extractPathAliases` (`src/lib/parser/path-alias.ts`) strips comments from `tsconfig.json` or `jsconfig.json`, extracts `compilerOptions.baseUrl` and `compilerOptions.paths`, and constructs a normalized `PathAliasMap`.
+Import resolution adheres to both root and workspace compiler configurations. `mergeWorkspaceTsconfig` (`src/lib/parser/file-prioritizer.ts`) merges workspace package `tsconfig.json` settings with the repository root configuration before `extractPathAliases` (`src/lib/parser/path-alias.ts`) strips comments from `tsconfig.json` or `jsconfig.json`, reads `compilerOptions.baseUrl` and `compilerOptions.paths`, and constructs a normalized `PathAliasMap`.
 
 `resolveModuleSpecifier` handles three resolution stages:
 
@@ -61,9 +72,9 @@ Import resolution must adhere to compiler configurations. `extractPathAliases` (
 2. Aliased paths (`@/*`, `~/*`): Strips prefix wildcards and maps to base directory targets.
 3. External packages: Distinguishes internal modules from third-party vendor packages (scoped `@scope/pkg` or standard modules), generating synthetic `ExternalModuleNode` records.
 
-#### Browser-Side AST Traversal
+#### Server-Side AST Traversal
 
-`parseRepositoryAst` (`src/lib/parser/ast-parser.ts`) constructs an in-memory `ts-morph` `Project` with compiler flags set to `allowJs: true` and `jsx: Preserve`. For every source file, it runs:
+`parseRepositoryAst` (`src/lib/parser/ast-parser.ts`) runs on the `POST /api/ingest` server route and constructs an in-memory `ts-morph` `Project` with compiler flags set to `allowJs: true` and `jsx: Preserve`. For every source file, it runs:
 
 - **Symbol Extraction**: Locates functions, classes, methods, interfaces, type aliases, enums, and variable statements. Each symbol captures exact `SourceLocation` metadata (1-indexed line/column coordinates and 0-indexed character offsets) and JSDoc documentation.
 - **Syntactic Diagnostics**: Queries `program.getSyntacticDiagnostics()` to surface non-fatal syntax warnings (`parseError`) without terminating the ingestion pipeline.
@@ -103,10 +114,10 @@ Rank 2: Hooks      (hooks, composables)
 Rank 3: Stores     (stores, state, context, slices)
 Rank 4: Entities   (entities, models, types, schemas)
 Rank 5: Library    (lib, services, core, sdk)
-Rank 6: API        (api, server, routes, controllers)
-Rank 7: Utilities  (utils, helpers, shared, common)
-Rank 8: App        (app, pages, layouts)
-Rank 9: Other      (uncategorized assets)
+Rank 6: API & Server (api, server, controllers)
+Rank 7: Utilities    (utils, helpers, shared, common)
+Rank 8: Application  (app, pages, routes, layouts)
+Rank 9: Other        (uncategorized assets)
 ```
 
 #### Cycle-Safe Traversal & Path Tracing
@@ -115,9 +126,9 @@ Cycles are standard in TypeScript codebases due to mutual imports or recursive p
 
 For disconnected modules, `findClosestCommonAncestor` (`src/graph/path-validation.ts`) computes directory separation distances to provide clear structural context when no direct import path exists.
 
-#### Deterministic Dagre Layout Engine
+#### Deterministic Dagre Layout Engine & Web Worker
 
-`computeDagreLayout` (`src/graph/layout/dagre-layout.ts`) executes non-overlapping Cartesian coordinate positioning.
+`computeDagreLayout` (`src/graph/layout/dagre-layout.ts`) executes non-overlapping Cartesian coordinate positioning. `LayoutWorkerClient` (`src/graph/layout/layout-worker-client.ts`) runs layout calculations off-thread in `src/graph/layout/layout.worker.ts` with a 5,000 ms timeout guard, monotonic request tracking (superseding stale filter runs), and a synchronous fallback when Web Workers are unavailable.
 
 When `groupByFolder` is enabled, a two-level hierarchical algorithm runs:
 
@@ -125,6 +136,14 @@ When `groupByFolder` is enabled, a two-level hierarchical algorithm runs:
 2. **Inter-Folder Macro Layout**: A macro-graph representing folders as compound nodes is constructed with edges aggregated from inter-file dependencies.
 3. **Dagre Execution**: Dagre calculates non-overlapping positions for folder macro-nodes.
 4. **Child Placement**: Member file nodes are assigned deterministic absolute coordinates shifted by their container's top-left origin.
+
+#### Base Map Bundling & Vertical Isolation Views
+
+To keep dense repositories legible across screen sizes, the canvas separates overview exploration from focused inspection:
+
+- **Base Map Edge Bundling**: `bundleOverviewEdges` (`src/graph/adapters/zoom-edges.ts`) collapses cross-group edges (`file_import`, `re_export`, `call`, `type_reference`) into at most one directional `folderBundle` arrow per ordered pair of displayed groups, hiding internal same-folder links on the unfocused map.
+- **Vertical Node Isolation**: Clicking a file, symbol, or external node enters a vertical top-to-bottom isolated view (`src/graph/adapters/file-dependency-view.ts`) with incoming parent dependents above (`rank < 0`), the focused component in the center (`rank = 0`), and outgoing dependencies below (`rank > 0`), supporting both `Direct` (1-hop) and `Full` dependency scopes.
+- **Vertical Ordered Path Isolation**: Dependency paths and AI traces isolate into a top-to-bottom strip (`src/components/canvas/path-projection.ts`) with numbered steps, gap indicators for filter-hidden nodes, and `path-reveal.ts` to temporarily reveal missing steps without altering saved filters.
 
 ---
 
@@ -166,7 +185,7 @@ When an engineer moves the editor cursor through a file, the editor debounces th
 
 #### Asynchronous URL Hydration
 
-Permalinks encode state via query parameters (`?repo=...&branch=...&file=...&line=...&symbol=...`). If a link is opened directly, parameters arrive before the repository archive is fetched or parsed. The store buffers the request in `pendingTarget` via `bufferDeepLink`. Once `parseRepositoryAst` finishes, `flushPendingDeepLink` resolves the target against the compiled graph, applying visual pulse decorations (`monaco-pulse-line`) or displaying descriptive fallback notifications if a file has been renamed.
+Permalinks encode state via query parameters (`?repo=...&branch=...&file=...&line=...&symbol=...`). If a link is opened directly, parameters arrive before the repository is fetched or parsed. The store buffers the request in `pendingTarget` via `bufferDeepLink`. Once `parseRepositoryAst` finishes, `flushPendingDeepLink` resolves the target against the compiled graph, applying visual pulse decorations (`monaco-pulse-line`) or displaying descriptive fallback notifications if a file has been renamed.
 
 ---
 
@@ -213,7 +232,7 @@ Implementations include:
 - `GeminiAIProvider`: Uses `@google/genai` targeting Google Gemini models.
 - `OpenAIProvider`: Implements OpenAI streaming chat completions.
 - `ClaudeProvider`: Integrates Anthropic Claude models over fetch streams.
-- `DemoAIProvider`: A local offline provider using deterministic graph pattern matching to demonstrate capabilities without credentials.
+- `DemoAIProvider`: A zero-friction local provider (`src/lib/ai/demo-provider.ts` and `src/lib/ai/demo/`) that runs entirely in the browser with zero `/api/ai/query` requests. It uses a memoized single-pass `HeuristicIndex` (`src/graph/heuristic-index.ts`) to answer layer breakdown, central files, state management flow, path trace, and overview queries, streaming 2 to 4 token chunks coalesced per animation frame and emitting `highlight` events to light up cited files on the canvas.
 
 #### Server-Sent Events (SSE) Pipeline
 
@@ -239,11 +258,11 @@ Errors are categorized into explicit domain codes with user actions:
 
 The engine implements Bring-Your-Own-Key (BYOK). Keys are never committed to disk, persisted in database tables, or logged:
 
-- **Server Storage**: Keys are encrypted using AES-256-GCM (`src/lib/ai/crypto.ts`) with a 96-bit initialization vector (`iv`), 128-bit authentication tag (`authTag`), and SHA-256 derived keys from `AI_COOKIE_SECRET`. Each ciphertext carries a 30 day expiry and is bound to its purpose as additional authenticated data, so a key cookie cannot be replayed as a GitHub token cookie. Encrypted strings are placed in `httpOnly`, `SameSite=Lax` cookies (`cv_ai_key`), and `Secure` in production.
+- **Server Storage**: User-supplied API keys for multiple chat providers (`gemini`, `openai`, `claude`) and the active provider selection are stored together as an encrypted map using AES-256-GCM (`src/lib/ai/crypto.ts`) with a 96-bit initialization vector (`iv`), 128-bit authentication tag (`authTag`), and SHA-256 derived keys from `AI_COOKIE_SECRET`. Each ciphertext carries a 30 day expiry and is bound to its purpose as additional authenticated data, so a key cookie cannot be replayed as a GitHub token cookie. Encrypted strings are placed in `httpOnly`, `SameSite=Lax` cookies (`cv_ai_key`), and `Secure` in production.
 - **Fail closed**: There is no fallback secret. If `AI_COOKIE_SECRET` is missing, saving a credential returns a 500 and no cookie is issued; reading a stored cookie throws.
 - **No server credentials**: The server never uses its own `GITHUB_TOKEN` or LLM API keys. Anonymous requests stay anonymous, and live AI queries only run with the caller's own key from their encrypted cookie, which is bound to the provider it was saved for.
 - **GitHub PAT**: Personal access tokens for GitHub are handled identically via `GITHUB_PAT_COOKIE_NAME` and encrypted via `encryptGithubToken` (`src/lib/github/crypto.ts`).
-- **Cross site protection**: `SameSite=Lax` does not stop another site from making the browser store a cookie, so the credential endpoints also reject requests whose `Origin` or `Sec-Fetch-Site` is not same origin, and require `Content-Type: application/json`.
+- **Cross site & CSP protection**: `SameSite=Lax` does not stop another site from making the browser store a cookie, so the credential endpoints also reject requests whose `Origin` or `Sec-Fetch-Site` is not same origin, and require `Content-Type: application/json`. Page responses also receive a per-response nonce-based `Content-Security-Policy` header from `src/middleware.ts`.
 
 ---
 
@@ -288,19 +307,22 @@ The engine implements Bring-Your-Own-Key (BYOK). Keys are never committed to dis
 |                              DATA LIFECYCLE                                 |
 +─────────────────────────────────────────────────────────────────────────────+
 
-  1. INGESTION
+  1. TREE-FIRST DISCOVERY & PRIORITIZATION
      User Input (GitHub URL) ───► POST /api/ingest
                                         │
                                         ├──► GitHub API (Commit SHA check)
                                         │      └── Match? ──► Emit cached: true ──┐
-                                        └──► GitHub Tarball Stream (.tar.gz)      │
+                                        └──► GitHub Git Trees API (?recursive=1)  │
+                                               │                                  │
+                                               ▼                                  │
+                                             Prioritize & Filter (maxFiles: 200,  │
+                                             200 KB cap, exclude vendor/compiled) │
                                                                                   │
-  2. DECOMPRESSION & PARSING                                                      │
-     Unpack Gzip Buffer (node:zlib)                                               │
+  2. CONCURRENT FETCH & AST PARSING                                               │
+     Fetch Selected Files (bounded concurrency: 20, raw.githubusercontent.com)    │
            │                                                                      │
-     Extract Files (tar-stream)                                                   │
-           │                                                                      │
-     Parse tsconfig.json (extractPathAliases)                                     │
+     Merge Workspace Configs & Parse Aliases (mergeWorkspaceTsconfig /            │
+     extractPathAliases)                                                          │
            │                                                                      │
      Traverse AST (ts-morph virtual Project)                                      │
            │                                                                      │
@@ -386,7 +408,7 @@ Create a `.env.local` file in the project root:
 ```bash
 # Required: encrypts the credential cookies that hold each user's own API keys
 # and GitHub token. The server refuses to store or read them without it.
-# Generate one with: openssl rand -base64 32
+# Generate one with: openssl rand -hex 32
 AI_COOKIE_SECRET=at-least-32-characters-random-secret-key
 
 # Optional: separate secret for the GitHub token cookie (defaults to AI_COOKIE_SECRET)
@@ -403,8 +425,9 @@ The repository maintains strict verification gates that must pass before any cod
 # 1. Type Check (Strict TypeScript compilation without emitting output)
 npm run typecheck
 
-# 2. Linting (ESLint with Next.js and Prettier configs)
+# 2. Linting & Formatting (ESLint with Next.js and Prettier checks)
 npm run lint
+npm run format:check
 
 # 3. Unit and Integration Tests (Vitest test suite)
 npm test
@@ -413,7 +436,7 @@ npm test
 npm run build
 ```
 
-The automated test suite covers 46 test files and 456 unit/integration tests spanning AST extraction, path alias resolution, Dagre positioning, cyclic graph navigation, deep-link synchronization, SSE streaming, error classification, and IndexedDB caching.
+The automated Vitest suite spans unit and integration coverage across Git Trees discovery, file prioritization, concurrent raw fetching, AST extraction, path alias resolution, off-thread Dagre positioning, edge bundling, vertical isolation, cyclic graph navigation, deep-link synchronization, demo heuristics, SSE streaming, error classification, CSP middleware, and IndexedDB caching.
 
 ### Development Server
 
@@ -425,20 +448,30 @@ Open [http://localhost:3000](http://localhost:3000) to access the visualizer.
 
 ---
 
-## 6. Scalability Constraints & Roadmap
+## 6. Monorepo Benchmarks & Engineering Constraints
+
+### End-to-End Monorepo Benchmarks
+
+Replacing full-tarball download and decompression with Git Trees discovery (`fetchRepositoryTree`), architecture-first monorepo prioritization (`selectPrioritizedFiles`), pre-download filtering (`MAX_SOURCE_FILE_BYTES = 200 KB` plus `compiled`/`vendor`/`examples`/`fixtures` exclusions), and bounded-concurrency raw fetching (`fetchSelectedFiles`) eliminated the 30-second ingestion timeout on massive monorepos while extracting substantially richer dependency graphs.
+
+| Repository           | Metric                   |       Baseline (Tarball) |     Tree-First v1 | Tree-First v2 (Current) | Improvement                |
+| :------------------- | :----------------------- | -----------------------: | ----------------: | ----------------------: | :------------------------- |
+| **`vercel/next.js`** | **Total Pipeline**       | `43.78s` _(30s timeout)_ |          `11.19s` |             **`2.43s`** | **`18.0x faster`**         |
+|                      | AST Parsing (`ts-morph`) |     `243 ms` _(shallow)_ |        `5,250 ms` |            **`406 ms`** | **`12.9x faster`** (v1→v2) |
+|                      | Peak RSS / V8 Heap       |        `470 MB / 112 MB` | `703 MB / 434 MB` |   **`472 MB / 163 MB`** | **`-62% Heap`** (v1→v2)    |
+|                      | Graph Edges Extracted    |                    `283` |             `615` |             **`1,410`** | **`5.0x richer graph`**    |
+| **`facebook/react`** | **Total Pipeline**       |                  `9.42s` |           `1.52s` |             **`1.52s`** | **`6.2x faster`**          |
+|                      | AST Parsing (`ts-morph`) |                 `770 ms` |          `342 ms` |            **`296 ms`** | **`2.6x faster`**          |
+|                      | Peak RSS / V8 Heap       |        `423 MB / 193 MB` | `372 MB / 155 MB` |   **`371 MB / 158 MB`** | **`-12% RSS`**             |
+|                      | Graph Edges Extracted    |                    `404` |           `1,101` |             **`1,022`** | **`2.5x richer graph`**    |
+
+_Test environment: Apple M4, 16 GB RAM, Node.js v26.9, unauthenticated GitHub requests, `maxFiles: 200`, `200 KB` source file cap. Full stage-by-stage profiling data and methodology are recorded in [`docs/reviews/2026-12-08-monorepo-benchmark-comparison.md`](docs/reviews/2026-12-08-monorepo-benchmark-comparison.md)._
 
 ### Current Engineering Constraints
 
 1. **DOM Node Scaling in Visual Canvas**:
-   React Flow renders custom nodes as individual DOM elements inside an SVG/HTML viewport. While effective for repositories up to 300 files and 2,000 symbols, repositories exceeding 1,000 visible nodes experience frame drops during panning and zooming due to browser layout recalculation.
-2. **Main-Thread AST and Layout Computation**:
-   Currently, `ts-morph` AST extraction and Dagre layout calculations execute synchronously on the JavaScript engine thread. On large repositories (>500 files), this computation occupies the event loop for several seconds, causing transient interface unresponsiveness.
-3. **Memory Ceilings on Large Monorepos**:
-   Storing full source code dictionaries alongside complete AST symbol tables in client memory can consume 100 to 200 MB of heap for a single large repository. While IndexedDB handles the persistence, tab heap limits must be protected.
-
-### Architectural Roadmap
-
-- [ ] **Web Worker Layout & Parsing Isolation**: Offload `ts-morph` AST extraction and Dagre coordinate calculations to dedicated background Web Workers (`worker_threads` / Web Worker API via Comlink), ensuring the main browser thread remains at 60 FPS throughout ingestion.
-- [ ] **Canvas Level-of-Detail (LOD) & Subgraph Virtualization**: Introduce hierarchical level-of-detail culling. Directory clusters remain aggregated into macro-cards until the user zooms into a specific threshold, bounding rendered active DOM nodes to under 150 elements regardless of codebase size.
-- [ ] **Rust / WebAssembly AST Engine**: Replace JavaScript-based TypeScript compiler traversal with an optimized WebAssembly parser (such as `oxc` or `swc-wasm`) to achieve sub-second AST extraction across multi-thousand-file enterprise monorepos.
-- [ ] **Incremental Git Diff Overlays**: Allow users to compare commits or pull requests, highlighting modified files and invalidated dependency edges directly on the architecture canvas.
+   React Flow renders custom nodes as individual DOM elements inside an SVG/HTML viewport. While base map edge bundling, viewport pruning, and the 1.2 symbol zoom threshold keep typical repositories smooth, graphs exceeding 1,000 simultaneously visible nodes can still experience frame drops during panning and zooming due to browser layout recalculation.
+2. **Selective Ingestion Budget Trade-Offs (`maxFiles: 200`, `200 KB` Source Cap)**:
+   Capping ingestion at 200 prioritized source files and excluding individual source files over `200 KB` keeps ingestion under 3 seconds and prevents V8 heap spikes on massive monorepos, but means non-prioritized sibling packages and oversized single-file modules are omitted from the graph.
+3. **Client Tab Memory**:
+   Holding full source text dictionaries alongside serialized AST symbol tables in client memory can consume tens to hundreds of megabytes of tab heap on dense repositories. IndexedDB persists snapshots across sessions with LRU eviction, but active in-memory state remains bounded by browser tab limits.
