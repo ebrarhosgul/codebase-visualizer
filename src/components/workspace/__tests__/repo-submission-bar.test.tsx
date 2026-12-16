@@ -6,7 +6,8 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { RepoSubmissionBar } from "../repo-submission-bar";
+import { RepoSubmissionBar, DEMO_REPOS } from "../repo-submission-bar";
+import { DEMO_PRESETS } from "@/lib/snapshots";
 import { useGraphStore } from "@/stores/graph-store";
 
 describe("RepoSubmissionBar", () => {
@@ -301,5 +302,33 @@ describe("RepoSubmissionBar", () => {
     await waitFor(() => {
       expect(screen.getByText(/Invalid token prefix/i)).toBeInTheDocument();
     });
+  });
+
+  it("derives DEMO_REPOS from DEMO_PRESETS and submits manual preset URLs to live startIngestion (covers: AC-4)", () => {
+    expect(DEMO_REPOS).toEqual(
+      DEMO_PRESETS.map((preset) => ({
+        name: preset.id,
+        repo: preset.repo,
+      })),
+    );
+
+    const startIngestionSpy = vi.fn().mockResolvedValue(undefined);
+    const loadPresetSpy = vi.fn().mockResolvedValue(undefined);
+    useGraphStore.setState({
+      activeSnapshotPresetId: "react",
+      startIngestion: startIngestionSpy,
+      loadPresetSnapshot: loadPresetSpy,
+    });
+
+    render(<RepoSubmissionBar />);
+
+    const input = screen.getByLabelText("Public GitHub Repository URL");
+    fireEvent.change(input, { target: { value: "facebook/react" } });
+    fireEvent.click(screen.getByRole("button", { name: "Analyze Repository" }));
+
+    expect(startIngestionSpy).toHaveBeenCalledWith({
+      repositoryUrl: "facebook/react",
+    });
+    expect(loadPresetSpy).not.toHaveBeenCalled();
   });
 });

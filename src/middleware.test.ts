@@ -110,6 +110,8 @@ describe("middleware matcher", () => {
     "/apple-icon.png",
     "/manifest.webmanifest",
     "/icons/android-chrome-192x192.png",
+    "/snapshots/react.json",
+    "/snapshots/nextjs.json",
   ])("skips %s", (path) => {
     expect(pattern.test(path)).toBe(false);
   });

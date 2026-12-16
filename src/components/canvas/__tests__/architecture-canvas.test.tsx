@@ -3407,5 +3407,11 @@ describe("ArchitectureCanvas", () => {
 
     fireEvent.click(screen.getByTestId("demo-repo-btn-react"));
     expect(loadPresetSpy).toHaveBeenCalledWith("react");
+
+    fireEvent.click(screen.getByTestId("demo-repo-btn-nextjs"));
+    expect(loadPresetSpy).toHaveBeenCalledWith("nextjs");
+
+    expect(screen.getByTestId("demo-repo-btn-react").tagName).toBe("BUTTON");
+    expect(screen.getByTestId("demo-repo-btn-nextjs").tagName).toBe("BUTTON");
   });
 });

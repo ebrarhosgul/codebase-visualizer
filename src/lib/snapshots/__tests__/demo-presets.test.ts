@@ -4,6 +4,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import {
   DEMO_PRESETS,
   SNAPSHOT_VERSION,
+  isDemoPresetId,
   validateDemoPresetSnapshot,
   loadDemoPresetSnapshot,
   type DemoPresetId,
@@ -211,6 +212,46 @@ describe("static demo preset snapshots", () => {
         ).ok,
       ).toBe(false);
     });
+
+    it("validates isDemoPresetId and rejects non-object payloads, invalid presetId, non-string fileSources, and repository mismatches (AC-2)", () => {
+      expect(isDemoPresetId("react")).toBe(true);
+      expect(isDemoPresetId("nextjs")).toBe(true);
+      expect(isDemoPresetId("vue")).toBe(false);
+      expect(isDemoPresetId(null)).toBe(false);
+
+      expect(validateDemoPresetSnapshot(null).ok).toBe(false);
+      expect(validateDemoPresetSnapshot([]).ok).toBe(false);
+      expect(validateDemoPresetSnapshot("invalid").ok).toBe(false);
+
+      const valid = createValidSnapshot("react");
+      expect(
+        validateDemoPresetSnapshot({ ...valid, presetId: "unknown" }).ok,
+      ).toBe(false);
+      expect(
+        validateDemoPresetSnapshot({ ...valid, repository: null }, "react").ok,
+      ).toBe(false);
+      expect(
+        validateDemoPresetSnapshot({ ...valid, fileSources: [] }, "react").ok,
+      ).toBe(false);
+      expect(
+        validateDemoPresetSnapshot(
+          { ...valid, fileSources: { "file:src/index.ts": 42 } },
+          "react",
+        ).ok,
+      ).toBe(false);
+      expect(
+        validateDemoPresetSnapshot(
+          {
+            ...valid,
+            repository: {
+              ...valid.repository,
+              commitSha: "ffffffffffffffffffffffffffffffffffffffff",
+            },
+          },
+          "react",
+        ).ok,
+      ).toBe(false);
+    });
   });
 
   describe("loadDemoPresetSnapshot (AC-1, AC-7)", () => {
@@ -272,6 +313,34 @@ describe("static demo preset snapshots", () => {
         signal: controller.signal,
       });
       expect(res).toMatchObject({ ok: false, reason: "aborted" });
+    });
+
+    it("returns aborted immediately when signal is already aborted and passes cache reload when bypassCache is true (AC-6, AC-7)", async () => {
+      const preAborted = new AbortController();
+      preAborted.abort();
+      const fetchSpy = vi.fn();
+      global.fetch = fetchSpy;
+
+      const abortedRes = await loadDemoPresetSnapshot("nextjs", {
+        signal: preAborted.signal,
+      });
+      expect(abortedRes).toMatchObject({ ok: false, reason: "aborted" });
+      expect(fetchSpy).not.toHaveBeenCalled();
+
+      const valid = createValidSnapshot("nextjs");
+      global.fetch = vi
+        .fn()
+        .mockResolvedValueOnce(
+          new Response(JSON.stringify(valid), { status: 200 }),
+        );
+      const reloadRes = await loadDemoPresetSnapshot("nextjs", {
+        bypassCache: true,
+      });
+      expect(reloadRes.ok).toBe(true);
+      expect(global.fetch).toHaveBeenCalledWith(
+        "/snapshots/nextjs.json",
+        expect.objectContaining({ cache: "reload" }),
+      );
     });
   });
 
@@ -471,6 +540,58 @@ describe("static demo preset snapshots", () => {
       );
       expect(useGraphStore.getState().ingestionPhase).toBe("complete");
       expect(typeof rejectFirst).toBe("function");
+    });
+
+    it("preserves selection on same-repository snapshot reload and flushes pending deep link (AC-5)", async () => {
+      const reactSnapshot = createValidSnapshot("react");
+      global.fetch = vi
+        .fn()
+        .mockImplementation(
+          async () =>
+            new Response(JSON.stringify(reactSnapshot), { status: 200 }),
+        );
+
+      await useGraphStore.getState().loadPresetSnapshot("react");
+      const flushSpy = vi.fn();
+      useGraphStore.setState({
+        selectedNodeId: "file:src/index.ts",
+        selectedFileId: "file:src/index.ts",
+        visibleFileIds: ["file:src/index.ts"],
+        flushPendingDeepLink: flushSpy,
+      });
+
+      await useGraphStore
+        .getState()
+        .loadPresetSnapshot("react", { bypassCache: true });
+
+      const state = useGraphStore.getState();
+      expect(state.selectedNodeId).toBe("file:src/index.ts");
+      expect(state.selectedFileId).toBe("file:src/index.ts");
+      expect(state.visibleFileIds).toEqual(["file:src/index.ts"]);
+      expect(flushSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it("cancels in-flight snapshot load via cancelIngestion without triggering live fallback (AC-7)", async () => {
+      const fetchMock = vi.fn().mockImplementationOnce(
+        (_url: string, init?: RequestInit) =>
+          new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () => {
+              const err = new Error("Aborted");
+              err.name = "AbortError";
+              reject(err);
+            });
+          }),
+      );
+      global.fetch = fetchMock;
+
+      const loadPromise = useGraphStore.getState().loadPresetSnapshot("react");
+      useGraphStore.getState().cancelIngestion();
+      await loadPromise;
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(useGraphStore.getState().isIngesting).toBe(false);
+      expect(useGraphStore.getState().ingestionPhase).toBe("idle");
+      expect(useGraphStore.getState().activeSnapshotPresetId).toBeNull();
     });
   });
 
