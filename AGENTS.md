@@ -31,6 +31,9 @@ npm run typecheck
 
 # Test
 npm test
+
+# Regenerate static demo snapshots
+npm run snapshots:generate
 ```
 
 ## Specs
@@ -75,5 +78,6 @@ MCP servers: none connected
 
 - [src/graph/AGENTS.md](src/graph/AGENTS.md): Graph traversal, layer taxonomy, filtering, and visual layout adapters
 - [src/lib/parser/AGENTS.md](src/lib/parser/AGENTS.md): In memory repository extraction and abstract syntax tree parsing
+- [src/lib/snapshots/AGENTS.md](src/lib/snapshots/AGENTS.md): Static demo preset registry, snapshot validation, and client loader
 
 _Drafted by /audit from the repo, worth a quick human pass. Edit freely: once a line stops matching this draft, later runs treat it as curated and will flag rather than overwrite it._
