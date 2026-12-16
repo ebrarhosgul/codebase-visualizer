@@ -28,6 +28,11 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 15 | Graph layout and canvas overhaul | Slice 11 | in-progress |
 | 14 | AI video explainer walkthroughs and canvas state sync | Slice 10 | done |
 | 15 | Selective monorepo ingestion and smart file prioritization | Slice 11 | in-progress |
+| 16 | SEO and AEO optimization | Slice 12 | in-progress |
+| 17 | Static precomputed snapshots for demo presets | Slice 13 | in-progress |
+| 18 | Server side public only GitHub token fallback | Slice 13 | planned |
+| 19 | Site defaults and SEO and AEO gap polish | Slice 13 | planned |
+| 20 | README above the fold structure polish | Slice 13 | planned |
 
 ## Foundations
 
@@ -256,6 +261,50 @@ spec [0015](../specs/0015-selective-monorepo-ingestion/index.md) · code in `src
 - [ ] Verify it: `/check verify selective monorepo ingestion and smart file prioritization`
 - [x] Test it: `/test selective monorepo ingestion and smart file prioritization`
 
+## Slice 12: SEO and AEO optimization
+
+### 16. SEO and AEO optimization · in-progress
+Drift enrolled from existing spec 0016. Add canonical metadata, dynamic Open Graph and Twitter preview cards, structured `JSON-LD` schemas paired with a matching FAQ disclosure, `robots.txt`, `sitemap.xml`, and a complete favicon set so search engines and AI answer engines index Codebase Visualizer accurately.
+**Done when:** canonical URLs, social cards, `JSON-LD` schemas, visible FAQ items, `robots.txt`, `sitemap.xml`, and app icons are served from one typed metadata config and verified end to end.
+spec [0016](../specs/0016-seo-and-aeo-optimization/index.md) · code in `src/lib/seo/`, `src/app/`, `public/icons/`
+- [x] Design it (spec): `/architect SEO and AEO optimization`
+- [x] Build it: `/develop SEO and AEO optimization`
+  - [x] Shared typed SEO config, `getSiteUrl()`, `FAQ_ITEMS`, and `JSON-LD` builders (AC-1, AC-2, AC-4, AC-5)
+  - [x] Layout metadata, nonce stamped `JSON-LD`, `robots.ts`, `sitemap.ts`, and `opengraph-image.tsx` (AC-1, AC-2, AC-3, AC-4, AC-6, AC-7)
+  - [x] Favicons, manifest, middleware exclusions, and welcome state FAQ disclosure (AC-5, AC-8)
+- [x] Verify it: `/check verify SEO and AEO optimization`
+- [x] Test it: `/test SEO and AEO optimization`
+
+## Slice 13: Public traffic resilience, site defaults, and documentation polish
+
+### 17. Static precomputed snapshots for demo presets · in-progress
+Serve precomputed static `CodebaseGraph` JSON snapshots when visitors click the one click `facebook/react` or `vercel/next.js` preset buttons, eliminating GitHub API calls and server CPU load for default exploration. Show a subtle helper caption directly under the preset buttons clarifying that presets load precomputed snapshots while manual URL submission runs live ingestion, with no extra toggle, banner, or mode switch in the workspace.
+**Done when:** clicking either preset button loads its static snapshot with zero `POST /api/ingest` network calls, a subtle helper caption under the presets explains snapshot versus live ingestion with no added mode controls, manually submitting `facebook/react` or `vercel/next.js` in the URL bar still runs live `/api/ingest`, and tests verify both paths.
+spec [0017](../specs/0017-static-demo-preset-snapshots/index.md) · code in `src/lib/snapshots/`, `src/stores/graph-store.ts`, `src/components/canvas/`, `scripts/`, `public/snapshots/`
+- [x] Design it (spec): `/architect static precomputed snapshots for demo presets`
+- [ ] Build it: `/develop static precomputed snapshots for demo presets`
+  - [ ] Thin end to end snapshot slice: preset registry, validator, client loader, store hydration, and welcome buttons plus helper caption (AC-1, AC-2, AC-3, AC-4, AC-5, AC-7)
+  - [ ] Snapshot generator CLI and committed assets: tsx script, .prettierignore, self validation, and public/snapshots JSON files (AC-1, AC-2, AC-9)
+  - [ ] Static caching, Refresh re fetch, and live fallback hardening: next.config.ts headers, middleware exclusion, Refresh dispatch, and abort guards (AC-6, AC-7, AC-8)
+  - [ ] Automated test coverage: preset zero /api/ingest verification, live URL and ?repo= paths, Refresh, fallback races, and asset validation (AC-1 through AC-9)
+- [ ] Verify it: `/check verify static precomputed snapshots for demo presets`
+- [ ] Test it: `/test static precomputed snapshots for demo presets`
+
+### 18. Server side public only GitHub token fallback · needs a decision
+Fall back to a server side `GITHUB_TOKEN` environment variable during live public repository ingestion whenever a visitor has not set a personal GitHub token cookie, raising the shared anonymous live quota from 60 to 5,000 requests per hour. Keep user configured cookies higher priority, guarantee zero token leakage to the client bundle, responses, SSE error events, or logs, and document `GITHUB_TOKEN` (isolated read only public repositories only token) and `AI_COOKIE_SECRET` in `.env.example`.
+**Done when:** anonymous live ingestion uses `GITHUB_TOKEN` when configured and falls back cleanly when unset, a visitor GitHub token cookie always takes precedence, `GITHUB_TOKEN` never appears in client bundles, API responses, SSE errors, or server logs, `.env.example` documents `GITHUB_TOKEN` and `AI_COOKIE_SECRET`, and unit tests verify precedence and redaction.
+- [ ] Design it (spec): `/architect server side public only GitHub token fallback`
+
+### 19. Site defaults and SEO and AEO gap polish · needs a decision
+Audit the existing SEO and AEO modules from spec 0016 and close remaining production site defaults without duplicating or regressing shipped work. Add branded `src/app/not-found.tsx` and `src/app/error.tsx` fallback pages aligned with `design.md`, derive the displayed host dynamically from `getSiteUrl()` in `src/app/opengraph-image.tsx`, and close any genuinely missing lightweight defaults such as `public/llms.txt` and metadata consistency checks.
+**Done when:** invalid routes render a branded 404 page with a return to workspace action, runtime errors render a recovery boundary with retry and return home actions, `opengraph-image.tsx` renders the host from `getSiteUrl()` instead of a hardcoded domain, verified SEO and AEO gaps (including `public/llms.txt` if missing) are closed without regressing spec 0016, and unit tests cover the new pages and metadata behavior.
+- [ ] Design it (spec): `/architect site defaults and SEO and AEO gap polish`
+
+### 20. README above the fold structure polish · Prototype
+Move the live application URL (`https://codebase-visualizer-ebrar.vercel.app`) and a concise Monorepo Benchmark Summary for `vercel/next.js` and `facebook/react` (Baseline, v1, and v2 metrics) near the top of `README.md` so visitors see both above the fold without scrolling.
+**Done when:** the live demo link and concise benchmark summary appear near the top of `README.md`, and every figure matches `docs/reviews/2026-12-08-monorepo-benchmark-comparison.md` with zero discrepancies.
+- [ ] Build it: `/develop README above the fold structure polish`
+
 ## Deferred
 Out of scope for the current build pass, kept so the plan stays honest.
 - User accounts and authentication: sign in, personal repository dashboard, and cloud sync · needs a decision
@@ -273,6 +322,7 @@ Out of scope for the current build pass, kept so the plan stays honest.
 - A fourth demo chip, "Entry points & dead ends", if the zero friction demo proves popular · from spec 0013
 - Opt in code editor tab and line scroll sync during video walkthrough playback · from spec 0014
 - Monorepo subpath filter and package picker UI: optional ingestion API subpath parameter and interactive workspace package selector · needs a decision
+- Automated scheduled refresh for static demo snapshots: periodic regeneration of precomputed preset graphs · needs a decision
 
 ## Legend
 
