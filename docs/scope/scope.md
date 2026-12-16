@@ -30,7 +30,7 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 15 | Selective monorepo ingestion and smart file prioritization | Slice 11 | in-progress |
 | 16 | SEO and AEO optimization | Slice 12 | in-progress |
 | 17 | Static precomputed snapshots for demo presets | Slice 13 | done |
-| 18 | Server side public only GitHub token fallback | Slice 13 | planned |
+| 18 | Server side public only GitHub token fallback | Slice 13 | in-progress |
 | 19 | Site defaults and SEO and AEO gap polish | Slice 13 | planned |
 | 20 | README above the fold structure polish | Slice 13 | planned |
 
@@ -290,10 +290,17 @@ spec [0017](../specs/0017-static-demo-preset-snapshots/index.md) · code in `src
 - [x] Verify it: `/check verify static precomputed snapshots for demo presets`
 - [x] Test it: `/test static precomputed snapshots for demo presets`
 
-### 18. Server side public only GitHub token fallback · needs a decision
+### 18. Server side public only GitHub token fallback · in-progress
 Fall back to a server side `GITHUB_TOKEN` environment variable during live public repository ingestion whenever a visitor has not set a personal GitHub token cookie, raising the shared anonymous live quota from 60 to 5,000 requests per hour. Keep user configured cookies higher priority, guarantee zero token leakage to the client bundle, responses, SSE error events, or logs, and document `GITHUB_TOKEN` (isolated read only public repositories only token) and `AI_COOKIE_SECRET` in `.env.example`.
 **Done when:** anonymous live ingestion uses `GITHUB_TOKEN` when configured and falls back cleanly when unset, a visitor GitHub token cookie always takes precedence, `GITHUB_TOKEN` never appears in client bundles, API responses, SSE errors, or server logs, `.env.example` documents `GITHUB_TOKEN` and `AI_COOKIE_SECRET`, and unit tests verify precedence and redaction.
-- [ ] Design it (spec): `/architect server side public only GitHub token fallback`
+spec [0017](../specs/0017-server-github-token-fallback/index.md) · code in `src/lib/github/`, `src/app/api/ingest/`, `.env.example`
+- [x] Design it (spec): `/architect server side public only GitHub token fallback`
+- [ ] Build it: `/develop server side public only GitHub token fallback`
+  - [ ] Server token resolver & redaction helpers: pure precedence resolver, prefix validation, and full exit path sanitizer (AC-1, AC-2, AC-6)
+  - [ ] Request scoped GitHub client & ingest wiring: `createGithubFetch` with `cache: "no-store"`, HTTP 401 anonymous downgrade, secondary rate limits, and fail closed `isPrivate` guard (AC-1, AC-3, AC-4, AC-5, AC-6)
+  - [ ] Environment docs & verification suite: `.env.example` updates and unit tests for precedence, private guard, 401 recovery, and redaction (AC-7, AC-8)
+- [ ] Verify it: `/check verify server side public only GitHub token fallback`
+- [ ] Test it: `/test server side public only GitHub token fallback`
 
 ### 19. Site defaults and SEO and AEO gap polish · needs a decision
 Audit the existing SEO and AEO modules from spec 0016 and close remaining production site defaults without duplicating or regressing shipped work. Add branded `src/app/not-found.tsx` and `src/app/error.tsx` fallback pages aligned with `design.md`, derive the displayed host dynamically from `getSiteUrl()` in `src/app/opengraph-image.tsx`, and close any genuinely missing lightweight defaults such as `public/llms.txt` and metadata consistency checks.
