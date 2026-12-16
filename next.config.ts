@@ -14,9 +14,19 @@ const securityHeaders = [
   },
 ];
 
+const snapshotCacheHeaders = [
+  {
+    key: "Cache-Control",
+    value: "public, max-age=3600, stale-while-revalidate=86400",
+  },
+];
+
 const nextConfig: NextConfig = {
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    return [
+      { source: "/:path*", headers: securityHeaders },
+      { source: "/snapshots/:path*", headers: snapshotCacheHeaders },
+    ];
   },
 };
 

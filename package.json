@@ -13,6 +13,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
+    "snapshots:generate": "tsx scripts/generate-demo-snapshots.ts",
     "prepare": "husky"
   },
   "dependencies": {
@@ -60,6 +61,7 @@
     "postcss": "^8.5.3",
     "prettier": "^3.9.6",
     "tailwindcss": "^4.0.9",
+    "tsx": "^4.23.16",
     "typescript": "^5.7.3",
     "vitest": "^4.1.11"
   }

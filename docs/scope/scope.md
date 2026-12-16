@@ -29,7 +29,7 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 14 | AI video explainer walkthroughs and canvas state sync | Slice 10 | done |
 | 15 | Selective monorepo ingestion and smart file prioritization | Slice 11 | in-progress |
 | 16 | SEO and AEO optimization | Slice 12 | in-progress |
-| 17 | Static precomputed snapshots for demo presets | Slice 13 | in-progress |
+| 17 | Static precomputed snapshots for demo presets | Slice 13 | done |
 | 18 | Server side public only GitHub token fallback | Slice 13 | planned |
 | 19 | Site defaults and SEO and AEO gap polish | Slice 13 | planned |
 | 20 | README above the fold structure polish | Slice 13 | planned |
@@ -277,18 +277,18 @@ spec [0016](../specs/0016-seo-and-aeo-optimization/index.md) · code in `src/lib
 
 ## Slice 13: Public traffic resilience, site defaults, and documentation polish
 
-### 17. Static precomputed snapshots for demo presets · in-progress
+### 17. Static precomputed snapshots for demo presets · done
 Serve precomputed static `CodebaseGraph` JSON snapshots when visitors click the one click `facebook/react` or `vercel/next.js` preset buttons, eliminating GitHub API calls and server CPU load for default exploration. Show a subtle helper caption directly under the preset buttons clarifying that presets load precomputed snapshots while manual URL submission runs live ingestion, with no extra toggle, banner, or mode switch in the workspace.
 **Done when:** clicking either preset button loads its static snapshot with zero `POST /api/ingest` network calls, a subtle helper caption under the presets explains snapshot versus live ingestion with no added mode controls, manually submitting `facebook/react` or `vercel/next.js` in the URL bar still runs live `/api/ingest`, and tests verify both paths.
 spec [0017](../specs/0017-static-demo-preset-snapshots/index.md) · code in `src/lib/snapshots/`, `src/stores/graph-store.ts`, `src/components/canvas/`, `scripts/`, `public/snapshots/`
 - [x] Design it (spec): `/architect static precomputed snapshots for demo presets`
-- [ ] Build it: `/develop static precomputed snapshots for demo presets`
-  - [ ] Thin end to end snapshot slice: preset registry, validator, client loader, store hydration, and welcome buttons plus helper caption (AC-1, AC-2, AC-3, AC-4, AC-5, AC-7)
-  - [ ] Snapshot generator CLI and committed assets: tsx script, .prettierignore, self validation, and public/snapshots JSON files (AC-1, AC-2, AC-9)
-  - [ ] Static caching, Refresh re fetch, and live fallback hardening: next.config.ts headers, middleware exclusion, Refresh dispatch, and abort guards (AC-6, AC-7, AC-8)
-  - [ ] Automated test coverage: preset zero /api/ingest verification, live URL and ?repo= paths, Refresh, fallback races, and asset validation (AC-1 through AC-9)
-- [ ] Verify it: `/check verify static precomputed snapshots for demo presets`
-- [ ] Test it: `/test static precomputed snapshots for demo presets`
+- [x] Build it: `/develop static precomputed snapshots for demo presets`
+  - [x] Thin end to end snapshot slice: preset registry, validator, client loader, store hydration, and welcome buttons plus helper caption (AC-1, AC-2, AC-3, AC-4, AC-5, AC-7)
+  - [x] Snapshot generator CLI and committed assets: tsx script, .prettierignore, self validation, and public/snapshots JSON files (AC-1, AC-2, AC-9)
+  - [x] Static caching, Refresh re fetch, and live fallback hardening: next.config.ts headers, middleware exclusion, Refresh dispatch, and abort guards (AC-6, AC-7, AC-8)
+  - [x] Automated test coverage: preset zero /api/ingest verification, live URL and ?repo= paths, Refresh, fallback races, and asset validation (AC-1 through AC-9)
+- [x] Verify it: `/check verify static precomputed snapshots for demo presets`
+- [x] Test it: `/test static precomputed snapshots for demo presets`
 
 ### 18. Server side public only GitHub token fallback · needs a decision
 Fall back to a server side `GITHUB_TOKEN` environment variable during live public repository ingestion whenever a visitor has not set a personal GitHub token cookie, raising the shared anonymous live quota from 60 to 5,000 requests per hour. Keep user configured cookies higher priority, guarantee zero token leakage to the client bundle, responses, SSE error events, or logs, and document `GITHUB_TOKEN` (isolated read only public repositories only token) and `AI_COOKIE_SECRET` in `.env.example`.
