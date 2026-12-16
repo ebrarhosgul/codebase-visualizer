@@ -270,4 +270,113 @@ describe("github client", () => {
       expect(Array.from(new Uint8Array(result.data))).toEqual([1, 2, 3, 4]);
     }
   });
+
+  it("downgrades server token on HTTP 401, retries once anonymously, and logs one redacted warning", async () => {
+    const { createGithubFetch, fetchBranchCommitSha } =
+      await import("../client");
+    const serverSecret = "ghp_server_expired_secret_123456";
+    const warnSpy = vi.fn();
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response("Bad credentials", { status: 401 }))
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ default_branch: "main", private: false }),
+          {
+            status: 200,
+          },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ sha: "abc123" }), { status: 200 }),
+      );
+    global.fetch = fetchMock;
+
+    const githubFetch = createGithubFetch(
+      {
+        token: serverSecret,
+        source: "server",
+        activeSecrets: [serverSecret],
+      },
+      warnSpy,
+    );
+
+    const metaRes = await fetchRepoMetadata("owner", "repo", {
+      token: serverSecret,
+      fetchFn: githubFetch,
+    });
+    expect(metaRes.success).toBe(true);
+
+    const commitRes = await fetchBranchCommitSha("owner", "repo", "main", {
+      token: serverSecret,
+      fetchFn: githubFetch,
+    });
+    expect(commitRes.success).toBe(true);
+
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+    expect(warnSpy.mock.calls[0]?.[0]).not.toContain(serverSecret);
+
+    // Call 1 had Bearer token; Call 2 (retry) and Call 3 (subsequent) must have no Authorization and cache: no-store
+    const firstHeaders = new Headers(fetchMock.mock.calls[0]?.[1]?.headers);
+    const retryHeaders = new Headers(fetchMock.mock.calls[1]?.[1]?.headers);
+    const thirdHeaders = new Headers(fetchMock.mock.calls[2]?.[1]?.headers);
+
+    expect(firstHeaders.get("Authorization")).toBe(`Bearer ${serverSecret}`);
+    expect(retryHeaders.get("Authorization")).toBeNull();
+    expect(thirdHeaders.get("Authorization")).toBeNull();
+    expect(fetchMock.mock.calls[0]?.[1]?.cache).toBe("no-store");
+    expect(fetchMock.mock.calls[1]?.[1]?.cache).toBe("no-store");
+  });
+
+  it("never downgrades or retries visitor cookie/body tokens on HTTP 401", async () => {
+    const { createGithubFetch } = await import("../client");
+    const visitorSecret = "ghp_visitor_invalid_secret_123456";
+    const warnSpy = vi.fn();
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(new Response("Bad credentials", { status: 401 }));
+    global.fetch = fetchMock;
+
+    const githubFetch = createGithubFetch(
+      {
+        token: visitorSecret,
+        source: "cookie",
+        activeSecrets: [visitorSecret],
+      },
+      warnSpy,
+    );
+
+    const result = await fetchRepoMetadata("owner", "repo", {
+      token: visitorSecret,
+      fetchFn: githubFetch,
+    });
+
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error.code).toBe("REPO_NOT_FOUND");
+      expect(result.error.message).toContain("401");
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(warnSpy).not.toHaveBeenCalled();
+  });
+
+  it("parses secondary rate limit retry-after headers on HTTP 403/429", async () => {
+    global.fetch = vi.fn().mockResolvedValue(
+      new Response("Secondary rate limit", {
+        status: 403,
+        headers: { "retry-after": "120" },
+      }),
+    );
+
+    const before = Math.floor(Date.now() / 1000);
+    const result = await fetchRepoMetadata("owner", "repo");
+    const after = Math.floor(Date.now() / 1000);
+
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error.code).toBe("RATE_LIMITED");
+      expect(result.error.rateLimitReset).toBeGreaterThanOrEqual(before + 120);
+      expect(result.error.rateLimitReset).toBeLessThanOrEqual(after + 120);
+    }
+  });
 });

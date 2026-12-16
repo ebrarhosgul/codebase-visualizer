@@ -295,10 +295,10 @@ Fall back to a server side `GITHUB_TOKEN` environment variable during live publi
 **Done when:** anonymous live ingestion uses `GITHUB_TOKEN` when configured and falls back cleanly when unset, a visitor GitHub token cookie always takes precedence, `GITHUB_TOKEN` never appears in client bundles, API responses, SSE errors, or server logs, `.env.example` documents `GITHUB_TOKEN` and `AI_COOKIE_SECRET`, and unit tests verify precedence and redaction.
 spec [0017](../specs/0017-server-github-token-fallback/index.md) · code in `src/lib/github/`, `src/app/api/ingest/`, `.env.example`
 - [x] Design it (spec): `/architect server side public only GitHub token fallback`
-- [ ] Build it: `/develop server side public only GitHub token fallback`
-  - [ ] Server token resolver & redaction helpers: pure precedence resolver, prefix validation, and full exit path sanitizer (AC-1, AC-2, AC-6)
-  - [ ] Request scoped GitHub client & ingest wiring: `createGithubFetch` with `cache: "no-store"`, HTTP 401 anonymous downgrade, secondary rate limits, and fail closed `isPrivate` guard (AC-1, AC-3, AC-4, AC-5, AC-6)
-  - [ ] Environment docs & verification suite: `.env.example` updates and unit tests for precedence, private guard, 401 recovery, and redaction (AC-7, AC-8)
+- [x] Build it: `/develop server side public only GitHub token fallback`
+  - [x] Server token resolver & redaction helpers: pure precedence resolver, prefix validation, and full exit path sanitizer (AC-1, AC-2, AC-6)
+  - [x] Request scoped GitHub client & ingest wiring: `createGithubFetch` with `cache: "no-store"`, HTTP 401 anonymous downgrade, secondary rate limits, and fail closed `isPrivate` guard (AC-1, AC-3, AC-4, AC-5, AC-6)
+  - [x] Environment docs & verification suite: `.env.example` updates and unit tests for precedence, private guard, 401 recovery, and redaction (AC-7, AC-8)
 - [ ] Verify it: `/check verify server side public only GitHub token fallback`
 - [ ] Test it: `/test server side public only GitHub token fallback`
 

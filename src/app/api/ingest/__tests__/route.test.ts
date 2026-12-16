@@ -489,12 +489,106 @@ describe("POST /api/ingest route handler", () => {
       expect(github.fetchTarballArchive).not.toHaveBeenCalled();
     });
 
-    it("does not pass any server GITHUB_TOKEN to GitHub for anonymous requests", async () => {
-      vi.stubEnv("GITHUB_TOKEN", "ghp_operator_secret_must_not_leak_1234");
+    it("uses valid server GITHUB_TOKEN for anonymous public ingestion while keeping raw-fetcher token undefined", async () => {
+      const serverToken = "ghp_server_public_only_token_123456";
+      vi.stubEnv("GITHUB_TOKEN", `  ${serverToken}  `);
       try {
         vi.mocked(github.fetchRepoMetadata).mockResolvedValue({
-          success: false,
-          error: { code: "REPO_NOT_FOUND", message: "not found" },
+          success: true,
+          data: {
+            owner: "o",
+            name: "r",
+            fullName: "o/r",
+            defaultBranch: "main",
+            commitSha: "main",
+            isPrivate: false,
+          },
+        });
+        vi.mocked(github.fetchBranchCommitSha).mockResolvedValue({
+          success: true,
+          data: "sha-server",
+        });
+
+        const req = new NextRequest(ingestUrl, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            repositoryUrl: "https://github.com/o/r",
+            cachedCommitSha: "sha-server",
+          }),
+        });
+        const res = await POST(req);
+        const text = await res.text();
+        expect(text).toContain('"cached":true');
+
+        expect(github.fetchRepoMetadata).toHaveBeenCalledWith(
+          "o",
+          "r",
+          expect.objectContaining({
+            token: serverToken,
+            fetchFn: expect.any(Function),
+          }),
+        );
+        expect(github.fetchBranchCommitSha).toHaveBeenCalledWith(
+          "o",
+          "r",
+          "main",
+          expect.objectContaining({
+            token: serverToken,
+            fetchFn: expect.any(Function),
+          }),
+        );
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it("passes token: undefined to fetchSelectedFiles when using server GITHUB_TOKEN", async () => {
+      const serverToken = "ghp_server_public_only_token_123456";
+      vi.stubEnv("GITHUB_TOKEN", serverToken);
+      try {
+        vi.mocked(github.fetchRepoMetadata).mockResolvedValue({
+          success: true,
+          data: {
+            owner: "o",
+            name: "r",
+            fullName: "o/r",
+            defaultBranch: "main",
+            commitSha: "main",
+            isPrivate: false,
+          },
+        });
+        vi.mocked(github.fetchBranchCommitSha).mockResolvedValue({
+          success: true,
+          data: "sha-123",
+        });
+        vi.mocked(github.fetchRepositoryTree).mockResolvedValue({
+          success: true,
+          data: {
+            entries: [
+              { path: "src/index.ts", sha: "blob-1", type: "blob", size: 42 },
+            ],
+            truncated: false,
+            expandedSubtrees: [],
+            treeRequestsUsed: 1,
+          },
+        });
+        vi.mocked(github.fetchSelectedFiles).mockResolvedValue({
+          success: true,
+          data: {
+            files: [
+              {
+                path: "src/index.ts",
+                content: "export const a = 1;",
+                sizeBytes: 19,
+              },
+            ],
+            configFiles: [],
+            totalFilesFound: 1,
+            wasCapped: false,
+            failedPaths: [],
+            strategy: "selective",
+          },
         });
 
         const req = new NextRequest(ingestUrl, {
@@ -505,11 +599,133 @@ describe("POST /api/ingest route handler", () => {
         const res = await POST(req);
         await res.text();
 
+        expect(github.fetchSelectedFiles).toHaveBeenCalledWith(
+          "o",
+          "r",
+          "sha-123",
+          expect.any(Object),
+          expect.objectContaining({ token: undefined }),
+        );
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it("prefers visitor cookie and body token over GITHUB_TOKEN and falls through on corrupt cookie", async () => {
+      const serverToken = "ghp_server_fallback_token_12345678";
+      const bodyToken = "ghp_visitor_body_token_1234567890";
+      vi.stubEnv("GITHUB_TOKEN", serverToken);
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        vi.mocked(github.fetchRepoMetadata).mockResolvedValue({
+          success: false,
+          error: { code: "REPO_NOT_FOUND", message: "not found" },
+        });
+
+        const req = new NextRequest(ingestUrl, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Cookie: `${github.GITHUB_PAT_COOKIE_NAME}=corrupt-encrypted-cookie`,
+          },
+          body: JSON.stringify({
+            repositoryUrl: "https://github.com/o/r",
+            githubToken: bodyToken,
+          }),
+        });
+        const res = await POST(req);
+        await res.text();
+
+        expect(warnSpy).toHaveBeenCalledTimes(1);
+        expect(warnSpy.mock.calls[0]?.[0]).not.toContain(bodyToken);
         expect(github.fetchRepoMetadata).toHaveBeenCalledWith(
           "o",
           "r",
-          expect.objectContaining({ token: undefined }),
+          expect.objectContaining({ token: bodyToken }),
         );
+      } finally {
+        warnSpy.mockRestore();
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it("enforces fail-closed isPrivate !== false guard before commit or cache checks when using server token", async () => {
+      vi.stubEnv("GITHUB_TOKEN", "ghp_server_public_only_token_123456");
+      try {
+        for (const isPrivate of [true, undefined]) {
+          vi.clearAllMocks();
+          vi.mocked(github.fetchRepoMetadata).mockResolvedValue({
+            success: true,
+            data: {
+              owner: "o",
+              name: "private-repo",
+              fullName: "o/private-repo",
+              defaultBranch: "main",
+              commitSha: "main",
+              ...(isPrivate !== undefined ? { isPrivate } : {}),
+            },
+          });
+
+          const req = new NextRequest(ingestUrl, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              repositoryUrl: "https://github.com/o/private-repo",
+              cachedCommitSha: "sha-cached",
+            }),
+          });
+          const res = await POST(req);
+          const text = await res.text();
+
+          expect(text).toContain('"code":"REPO_NOT_FOUND"');
+          expect(text).not.toContain('"cached":true');
+          expect(github.fetchBranchCommitSha).not.toHaveBeenCalled();
+          expect(github.fetchRepositoryTree).not.toHaveBeenCalled();
+          expect(github.fetchSelectedFiles).not.toHaveBeenCalled();
+          expect(github.fetchTarballArchive).not.toHaveBeenCalled();
+        }
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it("scrubs active tokens, Bearer headers, and codeload query tokens from SSE errors", async () => {
+      const serverToken = "ghp_server_secret_leak_check_12345";
+      vi.stubEnv("GITHUB_TOKEN", serverToken);
+      try {
+        vi.mocked(github.fetchRepoMetadata).mockRejectedValue(
+          new Error(
+            `Failed fetching https://codeload.github.com/o/r?token=${serverToken} with Bearer ${serverToken}`,
+          ),
+        );
+
+        const req = new NextRequest(ingestUrl, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ repositoryUrl: "https://github.com/o/r" }),
+        });
+        const res = await POST(req);
+        const text = await res.text();
+
+        expect(text).toContain('"code":"PARSE_FAILED"');
+        expect(text).not.toContain(serverToken);
+        expect(text).toContain("[REDACTED]");
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it("keeps GET /api/auth/github-token visitor-cookie-only even when GITHUB_TOKEN is set", async () => {
+      vi.stubEnv("GITHUB_TOKEN", "ghp_server_public_only_token_123456");
+      try {
+        const { GET } = await import("../../auth/github-token/route");
+        const req = new NextRequest(
+          "http://localhost:3000/api/auth/github-token",
+          { method: "GET" },
+        );
+        const res = await GET(req);
+        const body = (await res.json()) as { hasToken: boolean };
+        expect(body.hasToken).toBe(false);
       } finally {
         vi.unstubAllEnvs();
       }

@@ -1,5 +1,9 @@
 import type { GitHubResult, GitHubClientOptions } from "./client";
-import { buildHeaders, parseRateLimitReset } from "./client";
+import {
+  buildHeaders,
+  isRateLimitResponse,
+  parseRateLimitReset,
+} from "./client";
 import type { GitTreeDiscoveryResult, GitTreeEntry } from "@/types/ingestion";
 
 interface RawGitTreeResponse {
@@ -31,22 +35,8 @@ function mapTreeHttpError(
   repo: string,
 ): GitHubResult<never> {
   const reset = parseRateLimitReset(response);
-  const remaining = response.headers.get("x-ratelimit-remaining");
 
-  if (response.status === 404 || response.status === 401) {
-    return {
-      success: false,
-      error: {
-        code: "REPO_NOT_FOUND",
-        message: `Repository tree for "${owner}/${repo}" was not found.`,
-      },
-    };
-  }
-
-  if (
-    (response.status === 403 || response.status === 429) &&
-    remaining === "0"
-  ) {
+  if (isRateLimitResponse(response)) {
     return {
       success: false,
       error: {
@@ -54,6 +44,26 @@ function mapTreeHttpError(
         message:
           "GitHub API rate limit exceeded. Please provide a Personal Access Token or try again later.",
         rateLimitReset: reset,
+      },
+    };
+  }
+
+  if (response.status === 401) {
+    return {
+      success: false,
+      error: {
+        code: "REPO_NOT_FOUND",
+        message: "GitHub API rejected credentials (HTTP 401 Bad credentials).",
+      },
+    };
+  }
+
+  if (response.status === 404 || response.status === 403) {
+    return {
+      success: false,
+      error: {
+        code: "REPO_NOT_FOUND",
+        message: `Repository tree for "${owner}/${repo}" was not found.`,
       },
     };
   }
@@ -80,11 +90,14 @@ export async function fetchRepositoryTree(
 ): Promise<GitHubResult<GitTreeDiscoveryResult>> {
   const url = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/trees/${encodeURIComponent(commitSha)}?recursive=1`;
 
+  const executeFetch = options.fetchFn ?? fetch;
+
   try {
-    const response = await fetch(url, {
+    const response = await executeFetch(url, {
       method: "GET",
       headers: buildHeaders(options.token),
       signal: options.signal,
+      cache: "no-store",
     });
 
     if (!response.ok) {
@@ -163,11 +176,14 @@ async function fetchRawTreeBySha(
   const query = recursive ? "?recursive=1" : "";
   const url = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/trees/${encodeURIComponent(treeSha)}${query}`;
 
+  const executeFetch = options.fetchFn ?? fetch;
+
   try {
-    const response = await fetch(url, {
+    const response = await executeFetch(url, {
       method: "GET",
       headers: buildHeaders(options.token),
       signal: options.signal,
+      cache: "no-store",
     });
 
     if (!response.ok) {
