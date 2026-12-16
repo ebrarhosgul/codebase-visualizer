@@ -1,7 +1,7 @@
 # 0017. Static precomputed snapshots for demo presets
 
 **Date**: 2026-12-16
-**Status**: Proposed
+**Status**: In Progress
 
 ## Summary
 

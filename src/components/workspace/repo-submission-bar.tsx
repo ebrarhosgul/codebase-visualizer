@@ -21,6 +21,7 @@ import { Input, Button, Badge } from "@/components/ui";
 import { useGraphStore } from "@/stores/graph-store";
 import { RateLimitDialog } from "./rate-limit-dialog";
 import { validateGithubTokenFormat } from "@/lib/github/token-validation";
+import { DEMO_PRESETS } from "@/lib/snapshots";
 
 export interface RepoSubmissionBarProps {
   readonly className?: string;
@@ -32,10 +33,10 @@ export interface RepoSubmissionBarProps {
  * manage personal access tokens in encrypted cookies, observe two tier streaming progress,
  * and force fresh re ingestion.
  */
-export const DEMO_REPOS = [
-  { name: "react", repo: "facebook/react" },
-  { name: "nextjs", repo: "vercel/next.js" },
-] as const;
+export const DEMO_REPOS = DEMO_PRESETS.map((preset) => ({
+  name: preset.id,
+  repo: preset.repo,
+}));
 
 export function RepoSubmissionBar({
   className,

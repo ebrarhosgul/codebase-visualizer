@@ -53,7 +53,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import type { CodebaseGraph, GraphEdge } from "@/entities";
-import { DEMO_REPOS } from "@/components/workspace/repo-submission-bar";
+import { DEMO_PRESETS } from "@/lib/snapshots";
 import { FAQ_ITEMS } from "@/lib/seo/metadata";
 import { DEFAULT_LAYOUT_OPTIONS } from "@/graph/layout/layout-computation";
 import {
@@ -118,7 +118,7 @@ function ArchitectureCanvasInner({
   const activeTarget = useGraphStore((state) => state.activeTarget);
   const [overviewTarget, setOverviewTarget] =
     React.useState<typeof activeTarget>(null);
-  const startIngestion = useGraphStore((state) => state.startIngestion);
+  const loadPresetSnapshot = useGraphStore((state) => state.loadPresetSnapshot);
 
   const {
     selectedLayers,
@@ -2429,14 +2429,14 @@ function ArchitectureCanvasInner({
                   See how the workspace works with a public project.
                 </p>
                 <div className="welcome-examples mt-4 grid gap-3">
-                  {DEMO_REPOS.map((demo) => (
+                  {DEMO_PRESETS.map((preset) => (
                     <button
-                      key={demo.name}
+                      key={preset.id}
                       type="button"
                       onClick={() => {
-                        startIngestion({ repositoryUrl: demo.repo });
+                        void loadPresetSnapshot(preset.id);
                       }}
-                      data-testid={`demo-repo-btn-${demo.name}`}
+                      data-testid={`demo-repo-btn-${preset.id}`}
                       className="group flex w-full min-w-0 items-center gap-3 rounded-lg border border-border-default bg-surface-panel p-4 text-left transition-colors hover:border-accent-border hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border-focus"
                     >
                       <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-accent-subtle text-accent-text">
@@ -2444,10 +2444,10 @@ function ArchitectureCanvasInner({
                       </span>
                       <span className="min-w-0">
                         <span className="block text-sm font-medium text-text-primary">
-                          {demo.name === "react" ? "React" : "Next.js"}
+                          {preset.label}
                         </span>
                         <span className="mt-0.5 block truncate text-xs text-text-muted">
-                          {demo.repo}
+                          {preset.repo}
                         </span>
                       </span>
                       <ArrowUpRight
@@ -2457,6 +2457,10 @@ function ArchitectureCanvasInner({
                     </button>
                   ))}
                 </div>
+                <p className="mt-3 text-xs leading-5 text-text-muted">
+                  Presets load precomputed snapshots. Submit a URL above for
+                  live analysis.
+                </p>
               </section>
             )}
             {!isIngesting && (

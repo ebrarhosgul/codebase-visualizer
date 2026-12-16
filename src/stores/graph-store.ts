@@ -25,6 +25,11 @@ import {
   saveCachedRepository,
   type CachedRepositoryRecord,
 } from "@/lib/storage";
+import {
+  DEMO_PRESET_BY_ID,
+  loadDemoPresetSnapshot,
+  type DemoPresetId,
+} from "@/lib/snapshots";
 
 export type NavigationSource = "canvas" | "editor" | "url" | "search" | "tree";
 
@@ -99,12 +104,17 @@ export interface GraphStoreState
   readonly rateLimitReset: number | null;
   readonly pendingRateLimitedRequest: IngestRequest | null;
   readonly hasGithubToken: boolean;
+  readonly activeSnapshotPresetId: DemoPresetId | null;
   readonly isCalculatingLayout: boolean;
   readonly layoutDurationMs: number | null;
 }
 
 export interface GraphStoreActions {
   readonly startIngestion: (request: IngestRequest) => Promise<void>;
+  readonly loadPresetSnapshot: (
+    presetId: DemoPresetId,
+    options?: { readonly bypassCache?: boolean },
+  ) => Promise<void>;
   readonly cancelIngestion: () => void;
   readonly forceReingest: () => Promise<void>;
   readonly setRateLimitModalOpen: (open: boolean) => void;
@@ -196,6 +206,7 @@ const initialState: GraphStoreState = {
   rateLimitReset: null,
   pendingRateLimitedRequest: null,
   hasGithubToken: false,
+  activeSnapshotPresetId: null,
   isCalculatingLayout: false,
   layoutDurationMs: null,
 };
@@ -215,6 +226,7 @@ export const useGraphStore = create<GraphStore>((set, get) => ({
     activeAbortController = abortController;
 
     set({
+      activeSnapshotPresetId: null,
       isIngesting: true,
       ingestionPhase: "validating",
       ingestionError: null,
@@ -251,6 +263,13 @@ export const useGraphStore = create<GraphStore>((set, get) => ({
       }
     }
 
+    if (
+      activeAbortController !== abortController ||
+      abortController.signal.aborted
+    ) {
+      return;
+    }
+
     const enhancedRequest: IngestRequest = {
       ...request,
       cachedCommitSha: localCachedRecord?.commitSha ?? request.cachedCommitSha,
@@ -266,6 +285,10 @@ export const useGraphStore = create<GraphStore>((set, get) => ({
         body: JSON.stringify(enhancedRequest),
         signal: abortController.signal,
       });
+
+      if (activeAbortController !== abortController) {
+        return;
+      }
 
       if (!response.ok) {
         let errorPayload: IngestError = {
@@ -287,6 +310,10 @@ export const useGraphStore = create<GraphStore>((set, get) => ({
           }
         } catch {
           // Use default error payload
+        }
+
+        if (activeAbortController !== abortController) {
+          return;
         }
 
         if (errorPayload.code === "RATE_LIMITED") {
@@ -471,6 +498,10 @@ export const useGraphStore = create<GraphStore>((set, get) => ({
         }
       }
     } catch (err: unknown) {
+      if (activeAbortController !== abortController) {
+        return;
+      }
+
       if (err instanceof Error && err.name === "AbortError") {
         set({
           isIngesting: false,
@@ -520,6 +551,113 @@ export const useGraphStore = create<GraphStore>((set, get) => ({
     }
   },
 
+  loadPresetSnapshot: async (
+    presetId: DemoPresetId,
+    options?: { readonly bypassCache?: boolean },
+  ): Promise<void> => {
+    if (activeAbortController) {
+      activeAbortController.abort();
+    }
+
+    const abortController = new AbortController();
+    activeAbortController = abortController;
+    const preset = DEMO_PRESET_BY_ID[presetId];
+
+    set({
+      isIngesting: true,
+      ingestionPhase: "downloading_archive",
+      ingestionError: null,
+      isCacheHit: false,
+      offlineFallback: false,
+      offlineLastSynced: null,
+      ingestionProgress: {
+        phase: "downloading_archive",
+        current: 25,
+        total: 100,
+        message: `Loading ${preset.label} snapshot...`,
+      },
+    });
+
+    try {
+      const result = await loadDemoPresetSnapshot(presetId, {
+        signal: abortController.signal,
+        bypassCache: options?.bypassCache,
+      });
+
+      if (activeAbortController !== abortController) {
+        return;
+      }
+
+      if (!result.ok) {
+        if (result.reason === "aborted" || abortController.signal.aborted) {
+          set({
+            isIngesting: false,
+            ingestionPhase: "idle",
+          });
+          return;
+        }
+
+        await get().startIngestion({
+          repositoryUrl: preset.repo,
+          forceFresh: options?.bypassCache,
+        });
+        return;
+      }
+
+      if (abortController.signal.aborted) {
+        return;
+      }
+
+      const { snapshot } = result;
+      const previousGraph = get().graph;
+      const repositoryChanged =
+        previousGraph?.repository.id !== snapshot.repository.id;
+
+      set({
+        activeSnapshotPresetId: presetId,
+        isIngesting: false,
+        ingestionPhase: "complete",
+        ingestionError: null,
+        repository: snapshot.repository,
+        graph: snapshot.graph,
+        ...visibilityOnLoad(previousGraph, snapshot.graph),
+        fileSources: snapshot.fileSources,
+        isCacheHit: false,
+        offlineFallback: false,
+        offlineLastSynced: null,
+        rateLimitModalOpen: false,
+        rateLimitReset: null,
+        pendingRateLimitedRequest: null,
+        fallbackNotification: null,
+        activeTrace: null,
+        activeStepIndex: null,
+        isPathIsolated: false,
+        highlightedNodeIds: Object.freeze([]),
+        highlightedEdgeIds: Object.freeze([]),
+        highlightSource: null,
+        ingestionProgress: {
+          phase: "complete",
+          current: 100,
+          total: 100,
+          message: `Loaded ${preset.label} snapshot.`,
+        },
+        ...(repositoryChanged
+          ? {
+              selectedNodeId: null,
+              selectedFileId: null,
+              activeTarget: null,
+              visibleFileIds: Object.freeze([]),
+            }
+          : {}),
+      });
+      get().flushPendingDeepLink();
+    } finally {
+      if (activeAbortController === abortController) {
+        activeAbortController = null;
+      }
+    }
+  },
+
   cancelIngestion: (): void => {
     if (activeAbortController) {
       activeAbortController.abort();
@@ -532,6 +670,11 @@ export const useGraphStore = create<GraphStore>((set, get) => ({
   },
 
   forceReingest: async (): Promise<void> => {
+    const activePresetId = get().activeSnapshotPresetId;
+    if (activePresetId !== null) {
+      await get().loadPresetSnapshot(activePresetId, { bypassCache: true });
+      return;
+    }
     const repo = get().repository;
     if (!repo) {
       return;

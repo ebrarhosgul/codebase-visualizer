@@ -3390,4 +3390,22 @@ describe("ArchitectureCanvas", () => {
       screen.getByRole("button", { name: "Overview" }),
     ).toBeInTheDocument();
   });
+
+  it("renders welcome preset buttons with helper caption and dispatches loadPresetSnapshot on click", () => {
+    const loadPresetSpy = vi.fn().mockResolvedValue(undefined);
+    useGraphStore.setState({ loadPresetSnapshot: loadPresetSpy });
+
+    render(<ArchitectureCanvas />);
+
+    expect(screen.getByTestId("demo-repo-btn-react")).toBeInTheDocument();
+    expect(screen.getByTestId("demo-repo-btn-nextjs")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Presets load precomputed snapshots. Submit a URL above for live analysis.",
+      ),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("demo-repo-btn-react"));
+    expect(loadPresetSpy).toHaveBeenCalledWith("react");
+  });
 });
