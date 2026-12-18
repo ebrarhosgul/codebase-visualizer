@@ -34,6 +34,11 @@ describe("server-token", () => {
       expect(
         validateServerGithubToken("replace-with-your-token-value"),
       ).toBeUndefined();
+      expect(
+        validateServerGithubToken(
+          "github_pat_replace_with_public_only_read_only_token",
+        ),
+      ).toBeUndefined();
       expect(validateServerGithubToken("ghp_short")).toBeUndefined();
       expect(validateServerGithubToken("github_pat_short")).toBeUndefined();
       expect(validateServerGithubToken("   ")).toBeUndefined();

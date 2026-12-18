@@ -299,7 +299,7 @@ spec [0017](../specs/0017-server-github-token-fallback/index.md) · code in `src
   - [x] Server token resolver & redaction helpers: pure precedence resolver, prefix validation, and full exit path sanitizer (AC-1, AC-2, AC-6)
   - [x] Request scoped GitHub client & ingest wiring: `createGithubFetch` with `cache: "no-store"`, HTTP 401 anonymous downgrade, secondary rate limits, and fail closed `isPrivate` guard (AC-1, AC-3, AC-4, AC-5, AC-6)
   - [x] Environment docs & verification suite: `.env.example` updates and unit tests for precedence, private guard, 401 recovery, and redaction (AC-7, AC-8)
-- [ ] Verify it: `/check verify server side public only GitHub token fallback`
+- [x] Verify it: `/check verify server side public only GitHub token fallback`
 - [ ] Test it: `/test server side public only GitHub token fallback`
 
 ### 19. Site defaults and SEO and AEO gap polish · needs a decision

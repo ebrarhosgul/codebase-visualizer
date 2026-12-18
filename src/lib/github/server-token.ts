@@ -26,6 +26,7 @@ export interface ResolveIngestGithubTokenInput {
 
 const SHORT_PREFIX_SERVER_TOKEN_PATTERN = /^(?:ghp|gho|ghu)_[A-Za-z0-9_]{16,}$/;
 const FINE_GRAINED_SERVER_TOKEN_PATTERN = /^github_pat_[A-Za-z0-9_]{14,}$/;
+const PLACEHOLDER_TOKEN_PATTERN = /replace[_-]with|your[_-]token|placeholder/i;
 
 /**
  * Validates and trims a server-side `GITHUB_TOKEN` value.
@@ -42,6 +43,10 @@ export function validateServerGithubToken(
 
   const trimmed = rawToken.trim();
   if (!trimmed) {
+    return undefined;
+  }
+
+  if (PLACEHOLDER_TOKEN_PATTERN.test(trimmed)) {
     return undefined;
   }
 
