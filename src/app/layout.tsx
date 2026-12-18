@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
 import { Geist, Geist_Mono } from "next/font/google";
 import {
@@ -21,6 +21,10 @@ const geistMono = Geist_Mono({
 
 const siteUrl = getSiteUrl();
 
+export const viewport: Viewport = {
+  themeColor: "#101019",
+};
+
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
   title: SITE_SEO_CONFIG.title,
@@ -28,11 +32,16 @@ export const metadata: Metadata = {
   keywords: [...SITE_SEO_CONFIG.keywords],
   authors: [{ name: SITE_SEO_CONFIG.authorName, url: siteUrl }],
   creator: SITE_SEO_CONFIG.authorName,
+  robots: {
+    index: true,
+    follow: true,
+  },
   alternates: {
     canonical: "/",
   },
   openGraph: {
     type: "website",
+    locale: "en_US",
     url: "/",
     siteName: SITE_SEO_CONFIG.siteName,
     title: SITE_SEO_CONFIG.title,
@@ -62,12 +71,15 @@ const themeScript = `(function() {
       var prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
       theme = prefersDark ? 'dark' : 'light';
     }
+    var metaTheme = document.querySelector('meta[name="theme-color"]');
     if (theme === 'light') {
       document.documentElement.classList.remove('dark');
       document.documentElement.classList.add('light');
+      if (metaTheme) metaTheme.setAttribute('content', '#f4f3fa');
     } else {
       document.documentElement.classList.remove('light');
       document.documentElement.classList.add('dark');
+      if (metaTheme) metaTheme.setAttribute('content', '#101019');
     }
   } catch (e) {
     document.documentElement.classList.add('dark');

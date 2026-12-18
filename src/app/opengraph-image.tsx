@@ -1,5 +1,5 @@
 import { ImageResponse } from "next/og";
-import { SITE_SEO_CONFIG } from "@/lib/seo/metadata";
+import { SITE_SEO_CONFIG, getSiteHost } from "@/lib/seo/metadata";
 
 export const alt = `${SITE_SEO_CONFIG.title} — ${SITE_SEO_CONFIG.tagline}`;
 export const size = {
@@ -13,6 +13,8 @@ export const contentType = "image/png";
  * design.md palette tokens and Satori's built-in font (zero network fetches).
  */
 export default function OpenGraphImage(): ImageResponse {
+  const siteHost = getSiteHost();
+
   return new ImageResponse(
     <div
       style={{
@@ -208,7 +210,7 @@ export default function OpenGraphImage(): ImageResponse {
           fontSize: "18px",
         }}
       >
-        <span>codebase-visualizer-ebrar.vercel.app</span>
+        <span>{siteHost}</span>
         <span style={{ color: "#d1beff" }}>Free · No Server Storage</span>
       </div>
     </div>,

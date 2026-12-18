@@ -307,11 +307,11 @@ Audit the existing SEO and AEO modules from spec 0016 and close remaining produc
 **Done when:** invalid routes render a branded 404 page with a return to workspace action, runtime errors render a recovery boundary with retry and return home actions, `opengraph-image.tsx` renders the host from `getSiteUrl()` instead of a hardcoded domain, verified SEO and AEO gaps (including `public/llms.txt` if missing) are closed without regressing spec 0016, and unit tests cover the new pages and metadata behavior.
 spec [0018](../specs/0018-site-defaults-seo-aeo-polish/index.md) · code in `src/lib/seo/`, `src/app/`, `src/middleware.ts`
 - [x] Design it (spec): `/architect site defaults and SEO and AEO gap polish`
-- [ ] Build it: `/develop site defaults and SEO and AEO gap polish`
-  - [ ] Shared metadata helpers, dynamic Open Graph host, and static `/llms.txt` route (AC-1, AC-2, AC-4)
-  - [ ] Root layout metadata, viewport theme color sync, and middleware `llms.txt` exclusion (AC-3, AC-4)
-  - [ ] Branded `not-found.tsx`, `error.tsx`, and isolated `global-error.tsx` fallback pages (AC-5, AC-6, AC-7)
-  - [ ] Automated Vitest coverage, spec 0016 regression checks, and production build verification (AC-8)
+- [x] Build it: `/develop site defaults and SEO and AEO gap polish`
+  - [x] Shared metadata helpers, dynamic Open Graph host, and static `/llms.txt` route (AC-1, AC-2, AC-4)
+  - [x] Root layout metadata, viewport theme color sync, and middleware `llms.txt` exclusion (AC-3, AC-4)
+  - [x] Branded `not-found.tsx`, `error.tsx`, and isolated `global-error.tsx` fallback pages (AC-5, AC-6, AC-7)
+  - [x] Automated Vitest coverage, spec 0016 regression checks, and production build verification (AC-8)
 - [ ] Verify it: `/check verify site defaults and SEO and AEO gap polish`
 - [ ] Test it: `/test site defaults and SEO and AEO gap polish`
 

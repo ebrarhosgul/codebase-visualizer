@@ -14,7 +14,7 @@ vi.mock("next/font/google", () => ({
   Geist_Mono: () => ({ variable: "geist-mono-var" }),
 }));
 
-import RootLayout, { metadata } from "./layout";
+import RootLayout, { metadata, viewport } from "./layout";
 
 async function renderLayout(): Promise<string> {
   const element = await RootLayout({ children: <main>Workspace</main> });
@@ -81,14 +81,25 @@ describe("RootLayout", () => {
     );
     expect(metadata.openGraph).toMatchObject({
       type: "website",
+      locale: "en_US",
       url: "/",
       siteName: "Codebase Visualizer",
       title: "Codebase Visualizer",
     });
+    expect(metadata.robots).toEqual({ index: true, follow: true });
+    expect(viewport).toEqual({ themeColor: "#101019" });
     expect(metadata.twitter).toMatchObject({
       card: "summary_large_image",
       title: "Codebase Visualizer",
     });
+  });
+
+  it("syncs meta[name='theme-color'] inside the inline theme script", async () => {
+    const markup = await renderLayout();
+
+    expect(markup).toContain('meta[name="theme-color"]');
+    expect(markup).toContain("#f4f3fa");
+    expect(markup).toContain("#101019");
   });
 
   it("renders nonce-stamped JSON-LD with SoftwareApplication and FAQPage schemas", async () => {
@@ -106,12 +117,15 @@ describe("RootLayout", () => {
     expect(match).not.toBeNull();
     const parsed = JSON.parse(match![1]) as {
       "@context": string;
-      "@graph": Array<{ "@type": string }>;
+      "@graph": Array<{ "@type": string; image?: string }>;
     };
     expect(parsed["@context"]).toBe("https://schema.org");
     expect(parsed["@graph"].map((item) => item["@type"])).toEqual([
       "SoftwareApplication",
       "FAQPage",
     ]);
+    expect(parsed["@graph"][0].image).toBe(
+      "https://codebase-visualizer-ebrar.vercel.app/opengraph-image",
+    );
   });
 });

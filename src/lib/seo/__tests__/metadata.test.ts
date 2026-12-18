@@ -4,6 +4,8 @@ import {
   FAQ_ITEMS,
   SITE_SEO_CONFIG,
   buildJsonLdGraph,
+  buildLlmsTxt,
+  getSiteHost,
   getSiteUrl,
   serializeJsonLd,
 } from "../metadata";
@@ -37,9 +39,60 @@ describe("getSiteUrl", () => {
   });
 });
 
+describe("getSiteHost", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("returns the default production host when env is unset or invalid", () => {
+    vi.stubEnv("NEXT_PUBLIC_SITE_URL", "");
+    expect(getSiteHost(undefined)).toBe("codebase-visualizer-ebrar.vercel.app");
+    expect(getSiteHost("ftp://bad")).toBe(
+      "codebase-visualizer-ebrar.vercel.app",
+    );
+  });
+
+  it("extracts the host and optional port from a valid URL", () => {
+    expect(getSiteHost("https://staging.example.com/path")).toBe(
+      "staging.example.com",
+    );
+    expect(getSiteHost("http://localhost:3000/workspace")).toBe(
+      "localhost:3000",
+    );
+  });
+});
+
+describe("buildLlmsTxt", () => {
+  it("formats normalized site URL, features, canonical links, and FAQ items", () => {
+    const markdown = buildLlmsTxt("https://staging.example.com/subpath/");
+
+    expect(markdown).toContain(`# ${SITE_SEO_CONFIG.title}`);
+    expect(markdown).toContain(`> ${SITE_SEO_CONFIG.description}`);
+    for (const feature of SITE_SEO_CONFIG.featureList) {
+      expect(markdown).toContain(`- ${feature}`);
+    }
+    expect(markdown).toContain("- [Workspace](https://staging.example.com/)");
+    expect(markdown).toContain(
+      "- [Sitemap](https://staging.example.com/sitemap.xml)",
+    );
+    expect(markdown).toContain(
+      "- [Robots](https://staging.example.com/robots.txt)",
+    );
+    for (const item of FAQ_ITEMS) {
+      expect(markdown).toContain(`### ${item.question}`);
+      expect(markdown).toContain(item.answer);
+    }
+  });
+
+  it("falls back to DEFAULT_SITE_URL when given an invalid URL", () => {
+    const markdown = buildLlmsTxt("not-a-url");
+    expect(markdown).toContain(`- [Workspace](${DEFAULT_SITE_URL}/)`);
+  });
+});
+
 describe("buildJsonLdGraph", () => {
   it("builds SoftwareApplication and FAQPage schemas with matching FAQ_ITEMS", () => {
-    const graph = buildJsonLdGraph(DEFAULT_SITE_URL);
+    const graph = buildJsonLdGraph("https://staging.example.com/ignored/");
 
     expect(graph["@context"]).toBe("https://schema.org");
     expect(graph["@graph"]).toHaveLength(2);
@@ -47,7 +100,10 @@ describe("buildJsonLdGraph", () => {
     const [softwareApp, faqPage] = graph["@graph"];
     expect(softwareApp["@type"]).toBe("SoftwareApplication");
     expect(softwareApp.name).toBe(SITE_SEO_CONFIG.title);
-    expect(softwareApp.url).toBe(`${DEFAULT_SITE_URL}/`);
+    expect(softwareApp.url).toBe("https://staging.example.com/");
+    expect(softwareApp.image).toBe(
+      "https://staging.example.com/opengraph-image",
+    );
     expect(softwareApp.applicationCategory).toBe("DeveloperApplication");
     expect(softwareApp.operatingSystem).toBe("Any");
     expect(softwareApp.offers).toEqual({
@@ -58,7 +114,7 @@ describe("buildJsonLdGraph", () => {
     expect(softwareApp.author).toEqual({
       "@type": "Person",
       name: "Ebrar Hosgul",
-      url: DEFAULT_SITE_URL,
+      url: "https://staging.example.com",
     });
     expect(softwareApp.featureList).toEqual(SITE_SEO_CONFIG.featureList);
 
