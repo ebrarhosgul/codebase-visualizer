@@ -91,9 +91,10 @@ describe("middleware matcher", () => {
   const [matcher] = config.matcher;
   const pattern = new RegExp(`^${matcher.source}$`);
 
-  it("runs on page routes", () => {
+  it("runs on page routes and non-exact /llms.txt subpaths", () => {
     expect(pattern.test("/")).toBe(true);
     expect(pattern.test("/some/page")).toBe(true);
+    expect(pattern.test("/llms.txt/foo")).toBe(true);
   });
 
   it.each([
@@ -105,6 +106,7 @@ describe("middleware matcher", () => {
     "/favicon.ico",
     "/robots.txt",
     "/sitemap.xml",
+    "/llms.txt",
     "/opengraph-image",
     "/icon.svg",
     "/apple-icon.png",

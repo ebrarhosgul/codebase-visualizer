@@ -31,7 +31,7 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 16 | SEO and AEO optimization | Slice 12 | in-progress |
 | 17 | Static precomputed snapshots for demo presets | Slice 13 | done |
 | 18 | Server side public only GitHub token fallback | Slice 13 | done |
-| 19 | Site defaults and SEO and AEO gap polish | Slice 13 | planned |
+| 19 | Site defaults and SEO and AEO gap polish | Slice 13 | done |
 | 20 | README above the fold structure polish | Slice 13 | planned |
 
 ## Foundations
@@ -302,10 +302,18 @@ spec [0017](../specs/0017-server-github-token-fallback/index.md) · code in `src
 - [x] Verify it: `/check verify server side public only GitHub token fallback`
 - [x] Test it: `/test server side public only GitHub token fallback`
 
-### 19. Site defaults and SEO and AEO gap polish · needs a decision
+### 19. Site defaults and SEO and AEO gap polish · done
 Audit the existing SEO and AEO modules from spec 0016 and close remaining production site defaults without duplicating or regressing shipped work. Add branded `src/app/not-found.tsx` and `src/app/error.tsx` fallback pages aligned with `design.md`, derive the displayed host dynamically from `getSiteUrl()` in `src/app/opengraph-image.tsx`, and close any genuinely missing lightweight defaults such as `public/llms.txt` and metadata consistency checks.
 **Done when:** invalid routes render a branded 404 page with a return to workspace action, runtime errors render a recovery boundary with retry and return home actions, `opengraph-image.tsx` renders the host from `getSiteUrl()` instead of a hardcoded domain, verified SEO and AEO gaps (including `public/llms.txt` if missing) are closed without regressing spec 0016, and unit tests cover the new pages and metadata behavior.
-- [ ] Design it (spec): `/architect site defaults and SEO and AEO gap polish`
+spec [0018](../specs/0018-site-defaults-seo-aeo-polish/index.md) · code in `src/lib/seo/`, `src/app/`, `src/middleware.ts`
+- [x] Design it (spec): `/architect site defaults and SEO and AEO gap polish`
+- [x] Build it: `/develop site defaults and SEO and AEO gap polish`
+  - [x] Shared metadata helpers, dynamic Open Graph host, and static `/llms.txt` route (AC-1, AC-2, AC-4)
+  - [x] Root layout metadata, viewport theme color sync, and middleware `llms.txt` exclusion (AC-3, AC-4)
+  - [x] Branded `not-found.tsx`, `error.tsx`, and isolated `global-error.tsx` fallback pages (AC-5, AC-6, AC-7)
+  - [x] Automated Vitest coverage, spec 0016 regression checks, and production build verification (AC-8)
+- [x] Verify it: `/check verify site defaults and SEO and AEO gap polish`
+- [x] Test it: `/test site defaults and SEO and AEO gap polish`
 
 ### 20. README above the fold structure polish · Prototype
 Move the live application URL (`https://codebase-visualizer-ebrar.vercel.app`) and a concise Monorepo Benchmark Summary for `vercel/next.js` and `facebook/react` (Baseline, v1, and v2 metrics) near the top of `README.md` so visitors see both above the fold without scrolling.

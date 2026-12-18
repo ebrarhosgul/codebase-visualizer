@@ -29,7 +29,7 @@ export const config = {
       // Pages only: API responses, static assets, and metadata routes do not
       // need per-request HTML CSP nonces.
       source:
-        "/((?!api|_next/static|_next/image|favicon.ico|robots\\.txt|sitemap\\.xml|opengraph-image.*|icon.*|apple-icon.*|manifest\\.webmanifest|icons/|snapshots/).*)",
+        "/((?!api|_next/static|_next/image|favicon.ico|robots\\.txt|sitemap\\.xml|llms\\.txt$|opengraph-image.*|icon.*|apple-icon.*|manifest\\.webmanifest|icons/|snapshots/).*)",
       missing: [
         { type: "header", key: "next-router-prefetch" },
         { type: "header", key: "purpose", value: "prefetch" },

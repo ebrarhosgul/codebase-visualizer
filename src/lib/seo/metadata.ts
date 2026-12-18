@@ -97,6 +97,55 @@ export function getSiteUrl(
   }
 }
 
+/**
+ * Derives the host (including port if present) from NEXT_PUBLIC_SITE_URL via
+ * getSiteUrl(). Falls back to the default production host when unset or invalid.
+ */
+export function getSiteHost(
+  rawUrl: string | undefined = process.env.NEXT_PUBLIC_SITE_URL,
+): string {
+  return new URL(getSiteUrl(rawUrl)).host;
+}
+
+/**
+ * Formats the shared SEO configuration and FAQ items into a concise llms.txt
+ * markdown summary for AI answer engines and crawlers.
+ */
+export function buildLlmsTxt(siteUrl: string): string {
+  const normalizedUrl = getSiteUrl(siteUrl);
+  const featureLines = SITE_SEO_CONFIG.featureList.map(
+    (feature) => `- ${feature}`,
+  );
+  const faqLines = FAQ_ITEMS.flatMap((item) => [
+    `### ${item.question}`,
+    item.answer,
+    "",
+  ]);
+
+  return [
+    `# ${SITE_SEO_CONFIG.title}`,
+    "",
+    `> ${SITE_SEO_CONFIG.description}`,
+    "",
+    "## Features",
+    "",
+    ...featureLines,
+    "",
+    "## Links",
+    "",
+    `- [Workspace](${normalizedUrl}/)`,
+    `- [Sitemap](${normalizedUrl}/sitemap.xml)`,
+    `- [Robots](${normalizedUrl}/robots.txt)`,
+    "",
+    "## Frequently Asked Questions",
+    "",
+    ...faqLines,
+  ]
+    .join("\n")
+    .trimEnd()
+    .concat("\n");
+}
+
 export interface JsonLdGraph {
   readonly "@context": "https://schema.org";
   readonly "@graph": readonly [
@@ -105,6 +154,7 @@ export interface JsonLdGraph {
       readonly name: string;
       readonly description: string;
       readonly url: string;
+      readonly image: string;
       readonly applicationCategory: "DeveloperApplication";
       readonly operatingSystem: "Any";
       readonly offers: {
@@ -138,6 +188,7 @@ export interface JsonLdGraph {
  * search engines and AI answer engines.
  */
 export function buildJsonLdGraph(siteUrl: string): JsonLdGraph {
+  const normalizedSiteUrl = getSiteUrl(siteUrl);
   return {
     "@context": "https://schema.org",
     "@graph": [
@@ -145,7 +196,8 @@ export function buildJsonLdGraph(siteUrl: string): JsonLdGraph {
         "@type": "SoftwareApplication",
         name: SITE_SEO_CONFIG.title,
         description: SITE_SEO_CONFIG.description,
-        url: `${siteUrl}/`,
+        url: `${normalizedSiteUrl}/`,
+        image: `${normalizedSiteUrl}/opengraph-image`,
         applicationCategory: "DeveloperApplication",
         operatingSystem: "Any",
         offers: {
@@ -157,7 +209,7 @@ export function buildJsonLdGraph(siteUrl: string): JsonLdGraph {
         author: {
           "@type": "Person",
           name: SITE_SEO_CONFIG.authorName,
-          url: siteUrl,
+          url: normalizedSiteUrl,
         },
       },
       {
