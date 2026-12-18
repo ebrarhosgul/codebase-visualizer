@@ -1,7 +1,7 @@
 # 0017. Server side public only GitHub token fallback
 
 **Date**: 2026-12-16
-**Status**: In Progress
+**Status**: Accepted
 
 ## Summary
 
