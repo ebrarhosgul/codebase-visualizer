@@ -312,7 +312,7 @@ spec [0018](../specs/0018-site-defaults-seo-aeo-polish/index.md) · code in `src
   - [x] Root layout metadata, viewport theme color sync, and middleware `llms.txt` exclusion (AC-3, AC-4)
   - [x] Branded `not-found.tsx`, `error.tsx`, and isolated `global-error.tsx` fallback pages (AC-5, AC-6, AC-7)
   - [x] Automated Vitest coverage, spec 0016 regression checks, and production build verification (AC-8)
-- [ ] Verify it: `/check verify site defaults and SEO and AEO gap polish`
+- [x] Verify it: `/check verify site defaults and SEO and AEO gap polish`
 - [ ] Test it: `/test site defaults and SEO and AEO gap polish`
 
 ### 20. README above the fold structure polish · Prototype
