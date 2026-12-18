@@ -32,7 +32,7 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 17 | Static precomputed snapshots for demo presets | Slice 13 | done |
 | 18 | Server side public only GitHub token fallback | Slice 13 | done |
 | 19 | Site defaults and SEO and AEO gap polish | Slice 13 | done |
-| 20 | README above the fold structure polish | Slice 13 | planned |
+| 20 | README above the fold structure polish | Slice 13 | in-progress |
 
 ## Foundations
 
@@ -318,7 +318,8 @@ spec [0018](../specs/0018-site-defaults-seo-aeo-polish/index.md) · code in `src
 ### 20. README above the fold structure polish · Prototype
 Move the live application URL (`https://codebase-visualizer-ebrar.vercel.app`) and a concise Monorepo Benchmark Summary for `vercel/next.js` and `facebook/react` (Baseline, v1, and v2 metrics) near the top of `README.md` so visitors see both above the fold without scrolling.
 **Done when:** the live demo link and concise benchmark summary appear near the top of `README.md`, and every figure matches `docs/reviews/2026-12-08-monorepo-benchmark-comparison.md` with zero discrepancies.
-- [ ] Build it: `/develop README above the fold structure polish`
+code in `README.md`
+- [x] Build it: `/develop README above the fold structure polish`
 
 ## Deferred
 Out of scope for the current build pass, kept so the plan stays honest.
