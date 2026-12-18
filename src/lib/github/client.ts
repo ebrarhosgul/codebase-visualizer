@@ -1,8 +1,21 @@
 import type { GitHubRepoInfo, IngestError } from "@/types/ingestion";
+import { redactGithubTokens } from "./token-redaction";
+
+export type GithubFetchFn = (
+  url: string,
+  init?: RequestInit,
+) => Promise<Response>;
+
+export interface GithubFetchTokenInput {
+  readonly token: string | undefined;
+  readonly source: "cookie" | "body" | "server" | "none";
+  readonly activeSecrets: readonly string[];
+}
 
 export interface GitHubClientOptions {
   readonly token?: string;
   readonly signal?: AbortSignal;
+  readonly fetchFn?: GithubFetchFn;
 }
 
 export type GitHubResult<T> =
@@ -18,8 +31,6 @@ export const MAX_ARCHIVE_DOWNLOAD_BYTES = 100 * 1024 * 1024; // 100 MB
 
 /**
  * Builds standard GitHub API headers including optional authorization.
- * Only a token supplied by the user is ever sent. The server never falls back
- * to its own GitHub credential, so anonymous requests stay anonymous.
  */
 export function buildHeaders(token?: string): HeadersInit {
   const headers: Record<string, string> = {
@@ -80,15 +91,101 @@ export async function readBodyWithLimit(
 }
 
 /**
- * Parses rate limit reset header timestamp from GitHub HTTP response.
+ * Parses rate limit reset timestamp from `x-ratelimit-reset` or falls back
+ * to `retry-after` seconds relative to the current Unix timestamp.
  */
 export function parseRateLimitReset(response: Response): number | undefined {
   const resetHeader = response.headers.get("x-ratelimit-reset");
-  if (!resetHeader) {
-    return undefined;
+  if (resetHeader) {
+    const parsed = parseInt(resetHeader, 10);
+    if (!Number.isNaN(parsed)) {
+      return parsed;
+    }
   }
-  const parsed = parseInt(resetHeader, 10);
-  return Number.isNaN(parsed) ? undefined : parsed;
+
+  const retryAfterHeader = response.headers.get("retry-after");
+  if (retryAfterHeader) {
+    const retrySeconds = parseInt(retryAfterHeader, 10);
+    if (!Number.isNaN(retrySeconds) && retrySeconds >= 0) {
+      return Math.floor(Date.now() / 1000) + retrySeconds;
+    }
+  }
+
+  return undefined;
+}
+
+/**
+ * Returns true when a 403 or 429 response indicates a primary (`x-ratelimit-remaining: 0`)
+ * or secondary (`retry-after`) GitHub API rate limit.
+ */
+export function isRateLimitResponse(response: Response): boolean {
+  if (response.status !== 403 && response.status !== 429) {
+    return false;
+  }
+  const remaining = response.headers.get("x-ratelimit-remaining");
+  const retryAfter = response.headers.get("retry-after");
+  return (
+    remaining === "0" || (retryAfter !== null && retryAfter.trim().length > 0)
+  );
+}
+
+/**
+ * Creates a request-scoped GitHub fetch wrapper enforcing `cache: "no-store"`,
+ * request-scoped HTTP 401 anonymous downgrade for server tokens, and
+ * non-fallback for visitor-supplied tokens.
+ */
+export function createGithubFetch(
+  resolvedToken: GithubFetchTokenInput,
+  onDowngradeWarn?: (message: string) => void,
+): GithubFetchFn {
+  let currentToken = resolvedToken.token?.trim() || undefined;
+  let currentSource = resolvedToken.source;
+  let hasWarnedDowngrade = false;
+
+  return async (url: string, init?: RequestInit): Promise<Response> => {
+    const headers = new Headers(init?.headers);
+    if (currentToken) {
+      headers.set("Authorization", `Bearer ${currentToken}`);
+    } else {
+      headers.delete("Authorization");
+    }
+
+    const response = await fetch(url, {
+      ...init,
+      headers,
+      cache: "no-store",
+    });
+
+    if (response.status === 401 && currentSource === "server") {
+      currentToken = undefined;
+      currentSource = "none";
+
+      if (!hasWarnedDowngrade) {
+        hasWarnedDowngrade = true;
+        const warning = redactGithubTokens(
+          "[github] Server GITHUB_TOKEN returned HTTP 401; downgrading to anonymous requests for this request.",
+          resolvedToken.activeSecrets,
+        );
+        if (onDowngradeWarn) {
+          onDowngradeWarn(warning);
+        } else {
+          console.warn(warning);
+        }
+      }
+
+      await response.body?.cancel().catch(() => {});
+
+      const retryHeaders = new Headers(init?.headers);
+      retryHeaders.delete("Authorization");
+      return fetch(url, {
+        ...init,
+        headers: retryHeaders,
+        cache: "no-store",
+      });
+    }
+
+    return response;
+  };
 }
 
 /**
@@ -101,16 +198,29 @@ export async function fetchRepoMetadata(
 ): Promise<GitHubResult<GitHubRepoInfo>> {
   const url = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
 
+  const executeFetch = options.fetchFn ?? fetch;
+
   try {
-    const response = await fetch(url, {
+    const response = await executeFetch(url, {
       method: "GET",
       headers: buildHeaders(options.token),
       signal: options.signal,
+      cache: "no-store",
     });
 
     if (!response.ok) {
       const reset = parseRateLimitReset(response);
-      const remaining = response.headers.get("x-ratelimit-remaining");
+
+      if (response.status === 401) {
+        return {
+          success: false,
+          error: {
+            code: "REPO_NOT_FOUND",
+            message:
+              "GitHub API rejected credentials (HTTP 401 Bad credentials).",
+          },
+        };
+      }
 
       if (response.status === 404) {
         return {
@@ -122,18 +232,16 @@ export async function fetchRepoMetadata(
         };
       }
 
-      if (response.status === 403 || response.status === 429) {
-        if (remaining === "0") {
-          return {
-            success: false,
-            error: {
-              code: "RATE_LIMITED",
-              message:
-                "GitHub API rate limit exceeded. Please provide a Personal Access Token or try again later.",
-              rateLimitReset: reset,
-            },
-          };
-        }
+      if (isRateLimitResponse(response)) {
+        return {
+          success: false,
+          error: {
+            code: "RATE_LIMITED",
+            message:
+              "GitHub API rate limit exceeded. Please provide a Personal Access Token or try again later.",
+            rateLimitReset: reset,
+          },
+        };
       }
 
       return {
@@ -207,16 +315,29 @@ export async function fetchBranchCommitSha(
 ): Promise<GitHubResult<string>> {
   const url = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/commits/${encodeURIComponent(branch)}`;
 
+  const executeFetch = options.fetchFn ?? fetch;
+
   try {
-    const response = await fetch(url, {
+    const response = await executeFetch(url, {
       method: "GET",
       headers: buildHeaders(options.token),
       signal: options.signal,
+      cache: "no-store",
     });
 
     if (!response.ok) {
       const reset = parseRateLimitReset(response);
-      const remaining = response.headers.get("x-ratelimit-remaining");
+
+      if (response.status === 401) {
+        return {
+          success: false,
+          error: {
+            code: "REPO_NOT_FOUND",
+            message:
+              "GitHub API rejected credentials (HTTP 401 Bad credentials).",
+          },
+        };
+      }
 
       if (response.status === 404) {
         return {
@@ -228,10 +349,7 @@ export async function fetchBranchCommitSha(
         };
       }
 
-      if (
-        (response.status === 403 || response.status === 429) &&
-        remaining === "0"
-      ) {
+      if (isRateLimitResponse(response)) {
         return {
           success: false,
           error: {
@@ -304,17 +422,30 @@ export async function fetchTarballArchive(
 ): Promise<GitHubResult<ArrayBuffer>> {
   const url = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/tarball/${encodeURIComponent(branch)}`;
 
+  const executeFetch = options.fetchFn ?? fetch;
+
   try {
-    const response = await fetch(url, {
+    const response = await executeFetch(url, {
       method: "GET",
       headers: buildHeaders(options.token),
       signal: options.signal,
       redirect: "follow",
+      cache: "no-store",
     });
 
     if (!response.ok) {
       const reset = parseRateLimitReset(response);
-      const remaining = response.headers.get("x-ratelimit-remaining");
+
+      if (response.status === 401) {
+        return {
+          success: false,
+          error: {
+            code: "REPO_NOT_FOUND",
+            message:
+              "GitHub API rejected credentials (HTTP 401 Bad credentials).",
+          },
+        };
+      }
 
       if (response.status === 404) {
         return {
@@ -326,10 +457,7 @@ export async function fetchTarballArchive(
         };
       }
 
-      if (
-        (response.status === 403 || response.status === 429) &&
-        remaining === "0"
-      ) {
+      if (isRateLimitResponse(response)) {
         return {
           success: false,
           error: {

@@ -8,9 +8,18 @@ import {
   fetchRepositoryTree,
   expandTruncatedTree,
   fetchSelectedFiles,
+  createGithubFetch,
   GITHUB_PAT_COOKIE_NAME,
 } from "@/lib/github";
 import { decryptGithubToken } from "@/lib/github/crypto";
+import {
+  readServerGithubToken,
+  resolveIngestGithubToken,
+} from "@/lib/github/server-token";
+import {
+  redactErrorMessage,
+  redactGithubTokens,
+} from "@/lib/github/token-redaction";
 import {
   unpackRepositoryTarball,
   parseRepositoryAst,
@@ -122,12 +131,28 @@ export async function POST(req: NextRequest): Promise<Response> {
     forceFresh,
   } = parsedBody.data;
 
-  // Resolve token from encrypted httpOnly cookie first, then fallback to request body (AC-5)
+  // Resolve token with strict precedence: cookie -> body -> server GITHUB_TOKEN -> none
   const cookieValue = req.cookies.get(GITHUB_PAT_COOKIE_NAME)?.value;
   const decryptedCookieToken = cookieValue
     ? decryptGithubToken(cookieValue)
     : null;
-  const effectiveToken = decryptedCookieToken || githubToken;
+  if (cookieValue && decryptedCookieToken === null) {
+    console.warn(
+      redactGithubTokens(
+        "[ingest] Failed to decrypt github_pat cookie; ignoring cookie and checking fallback tokens.",
+        [cookieValue, githubToken ?? ""].filter(Boolean),
+      ),
+    );
+  }
+  const envToken = readServerGithubToken();
+  const resolvedToken = resolveIngestGithubToken({
+    cookieToken: decryptedCookieToken ?? undefined,
+    bodyToken: githubToken,
+    envToken,
+  });
+  const githubFetch = createGithubFetch(resolvedToken);
+  const rawFetcherToken =
+    resolvedToken.source === "server" ? undefined : resolvedToken.token;
 
   const stream = new ReadableStream({
     async start(controller) {
@@ -135,12 +160,35 @@ export async function POST(req: NextRequest): Promise<Response> {
       let lastProgressEmitTime = 0;
       const startedAt = Date.now();
 
+      const sanitizeEvent = (event: IngestStreamEvent): IngestStreamEvent => {
+        const secrets = resolvedToken.activeSecrets;
+        if (event.phase === "error" && event.error) {
+          return {
+            ...event,
+            error: {
+              ...event.error,
+              message: redactGithubTokens(event.error.message, secrets),
+            },
+          };
+        }
+        if (event.progress) {
+          return {
+            ...event,
+            progress: {
+              ...event.progress,
+              message: redactGithubTokens(event.progress.message, secrets),
+            },
+          };
+        }
+        return event;
+      };
+
       const safeEnqueue = (event: IngestStreamEvent) => {
         if (isClosed) {
           return;
         }
         try {
-          controller.enqueue(formatSseChunk(event));
+          controller.enqueue(formatSseChunk(sanitizeEvent(event)));
         } catch {
           isClosed = true;
         }
@@ -211,8 +259,9 @@ export async function POST(req: NextRequest): Promise<Response> {
         }
 
         const metaResult = await fetchRepoMetadata(owner, repo, {
-          token: effectiveToken,
+          token: resolvedToken.token,
           signal: timeoutController.signal,
+          fetchFn: githubFetch,
         });
 
         if (!metaResult.success) {
@@ -225,6 +274,18 @@ export async function POST(req: NextRequest): Promise<Response> {
         }
 
         const repoInfo = metaResult.data;
+        if (resolvedToken.source === "server" && repoInfo.isPrivate !== false) {
+          safeEnqueue({
+            phase: "error",
+            error: {
+              code: "REPO_NOT_FOUND",
+              message: `Repository "${owner}/${repo}" was not found or is private.`,
+            },
+          });
+          safeClose();
+          return;
+        }
+
         const targetBranch = requestedBranch || repoInfo.defaultBranch;
 
         // Verify upstream branch head commit hash via GitHub API (AC-2)
@@ -233,8 +294,9 @@ export async function POST(req: NextRequest): Promise<Response> {
           repo,
           targetBranch,
           {
-            token: effectiveToken,
+            token: resolvedToken.token,
             signal: timeoutController.signal,
+            fetchFn: githubFetch,
           },
         );
 
@@ -286,8 +348,9 @@ export async function POST(req: NextRequest): Promise<Response> {
           repo,
           upstreamCommitSha,
           {
-            token: effectiveToken,
+            token: resolvedToken.token,
             signal: timeoutController.signal,
+            fetchFn: githubFetch,
           },
         );
 
@@ -298,8 +361,9 @@ export async function POST(req: NextRequest): Promise<Response> {
             upstreamCommitSha,
             treeResult.data,
             {
-              token: effectiveToken,
+              token: resolvedToken.token,
               signal: timeoutController.signal,
+              fetchFn: githubFetch,
             },
           );
           if (expandedResult.success) {
@@ -386,7 +450,7 @@ export async function POST(req: NextRequest): Promise<Response> {
               upstreamCommitSha,
               plan,
               {
-                token: effectiveToken,
+                token: rawFetcherToken,
                 isPrivate: repoInfo.isPrivate,
                 signal: timeoutController.signal,
                 onProgress: (count, total, currentPath) => {
@@ -476,8 +540,9 @@ export async function POST(req: NextRequest): Promise<Response> {
             repo,
             targetBranch,
             {
-              token: effectiveToken,
+              token: resolvedToken.token,
               signal: timeoutController.signal,
+              fetchFn: githubFetch,
             },
           );
 
@@ -636,6 +701,10 @@ export async function POST(req: NextRequest): Promise<Response> {
 
         safeClose();
       } catch (err: unknown) {
+        const sanitizedMessage = redactErrorMessage(
+          err,
+          resolvedToken.activeSecrets,
+        );
         if (req.signal.aborted || timeoutController.signal.aborted) {
           safeEnqueue({
             phase: "error",
@@ -643,7 +712,7 @@ export async function POST(req: NextRequest): Promise<Response> {
               code: "TIMEOUT",
               message:
                 err instanceof Error
-                  ? err.message
+                  ? sanitizedMessage
                   : "Ingestion timed out or was aborted.",
             },
           });
@@ -654,7 +723,7 @@ export async function POST(req: NextRequest): Promise<Response> {
               code: "PARSE_FAILED",
               message:
                 err instanceof Error
-                  ? err.message
+                  ? sanitizedMessage
                   : "Unexpected failure during repository analysis.",
             },
           });
