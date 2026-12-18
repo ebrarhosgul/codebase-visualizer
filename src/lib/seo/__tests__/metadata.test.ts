@@ -60,6 +60,21 @@ describe("getSiteHost", () => {
       "localhost:3000",
     );
   });
+
+  it("reads NEXT_PUBLIC_SITE_URL when called with no argument", () => {
+    vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://env-host.example.com/app");
+    expect(getSiteHost()).toBe("env-host.example.com");
+  });
+
+  it("rejects credentials and non HTTP(S) protocols", () => {
+    expect(getSiteHost("   ")).toBe("codebase-visualizer-ebrar.vercel.app");
+    expect(getSiteHost("https://user:pass@staging.example.com")).toBe(
+      "codebase-visualizer-ebrar.vercel.app",
+    );
+    expect(getSiteHost("javascript:alert(1)")).toBe(
+      "codebase-visualizer-ebrar.vercel.app",
+    );
+  });
 });
 
 describe("buildLlmsTxt", () => {
@@ -87,6 +102,10 @@ describe("buildLlmsTxt", () => {
   it("falls back to DEFAULT_SITE_URL when given an invalid URL", () => {
     const markdown = buildLlmsTxt("not-a-url");
     expect(markdown).toContain(`- [Workspace](${DEFAULT_SITE_URL}/)`);
+    expect(markdown.endsWith("\n")).toBe(true);
+    expect(markdown).toContain("## Features");
+    expect(markdown).toContain("## Links");
+    expect(markdown).toContain("## Frequently Asked Questions");
   });
 });
 
@@ -126,6 +145,14 @@ describe("buildJsonLdGraph", () => {
       expect(entity.acceptedAnswer["@type"]).toBe("Answer");
       expect(entity.acceptedAnswer.text).toBe(FAQ_ITEMS[idx].answer);
     });
+  });
+
+  it("falls back to DEFAULT_SITE_URL for SoftwareApplication image when siteUrl is invalid", () => {
+    const graph = buildJsonLdGraph("ftp://invalid-origin");
+    const [softwareApp] = graph["@graph"];
+
+    expect(softwareApp.url).toBe(`${DEFAULT_SITE_URL}/`);
+    expect(softwareApp.image).toBe(`${DEFAULT_SITE_URL}/opengraph-image`);
   });
 });
 

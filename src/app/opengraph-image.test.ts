@@ -56,4 +56,14 @@ describe("opengraph-image", () => {
     expect(html).toContain("preview.example.com");
     expect(html).not.toContain("codebase-visualizer-ebrar.vercel.app");
   });
+
+  it("falls back to the default production host when NEXT_PUBLIC_SITE_URL is unset or invalid", () => {
+    vi.stubEnv("NEXT_PUBLIC_SITE_URL", "ftp://bad");
+
+    OpenGraphImage();
+
+    expect(capturedElements).toHaveLength(1);
+    const html = renderToStaticMarkup(capturedElements[0]);
+    expect(html).toContain("codebase-visualizer-ebrar.vercel.app");
+  });
 });

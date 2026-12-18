@@ -100,6 +100,36 @@ describe("RootLayout", () => {
     expect(markup).toContain('meta[name="theme-color"]');
     expect(markup).toContain("#f4f3fa");
     expect(markup).toContain("#101019");
+
+    const scriptMatch = /<script>([\s\S]*?)<\/script>/.exec(markup);
+    expect(scriptMatch).not.toBeNull();
+    const scriptBody = scriptMatch![1];
+
+    const meta = document.createElement("meta");
+    meta.setAttribute("name", "theme-color");
+    meta.setAttribute("content", "#101019");
+    document.head.appendChild(meta);
+
+    try {
+      window.localStorage.setItem(
+        "codebase-visualizer-workspace",
+        JSON.stringify({ state: { theme: "light" } }),
+      );
+      new Function(scriptBody)();
+      expect(meta.getAttribute("content")).toBe("#f4f3fa");
+      expect(document.documentElement.classList.contains("light")).toBe(true);
+
+      window.localStorage.setItem(
+        "codebase-visualizer-workspace",
+        JSON.stringify({ state: { theme: "dark" } }),
+      );
+      new Function(scriptBody)();
+      expect(meta.getAttribute("content")).toBe("#101019");
+      expect(document.documentElement.classList.contains("dark")).toBe(true);
+    } finally {
+      window.localStorage.clear();
+      document.head.removeChild(meta);
+    }
   });
 
   it("renders nonce-stamped JSON-LD with SoftwareApplication and FAQPage schemas", async () => {

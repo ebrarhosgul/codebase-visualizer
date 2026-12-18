@@ -29,4 +29,14 @@ describe("GET /llms.txt", () => {
     expect(body).toContain("https://staging.example.com/");
     expect(body).toContain(FAQ_ITEMS[0].question);
   });
+
+  it("falls back to the default production origin when env is invalid", async () => {
+    vi.stubEnv("NEXT_PUBLIC_SITE_URL", "ftp://bad");
+
+    const response = GET();
+    const body = await response.text();
+
+    expect(response.status).toBe(200);
+    expect(body).toContain("https://codebase-visualizer-ebrar.vercel.app/");
+  });
 });

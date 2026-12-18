@@ -313,7 +313,7 @@ spec [0018](../specs/0018-site-defaults-seo-aeo-polish/index.md) · code in `src
   - [x] Branded `not-found.tsx`, `error.tsx`, and isolated `global-error.tsx` fallback pages (AC-5, AC-6, AC-7)
   - [x] Automated Vitest coverage, spec 0016 regression checks, and production build verification (AC-8)
 - [x] Verify it: `/check verify site defaults and SEO and AEO gap polish`
-- [ ] Test it: `/test site defaults and SEO and AEO gap polish`
+- [x] Test it: `/test site defaults and SEO and AEO gap polish`
 
 ### 20. README above the fold structure polish · Prototype
 Move the live application URL (`https://codebase-visualizer-ebrar.vercel.app`) and a concise Monorepo Benchmark Summary for `vercel/next.js` and `facebook/react` (Baseline, v1, and v2 metrics) near the top of `README.md` so visitors see both above the fold without scrolling.

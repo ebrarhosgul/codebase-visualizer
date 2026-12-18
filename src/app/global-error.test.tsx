@@ -26,7 +26,11 @@ describe("GlobalError", () => {
     expect(markup).toContain(":focus-visible");
     expect(markup).toContain("#101019");
     expect(markup).toContain("#181823");
+    expect(markup).toContain("#30303e");
+    expect(markup).toContain("#f5f3ff");
+    expect(markup).toContain("#c0bacf");
     expect(markup).toContain("#754ce2");
+    expect(markup).toContain("#ffffff");
     expect(markup).toContain("Reference ID: global-digest-42");
     expect(markup).not.toContain("SENSITIVE_DB_PASSWORD");
   });
@@ -49,5 +53,24 @@ describe("GlobalError", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(reset).toHaveBeenCalledTimes(1);
+  });
+
+  it("omits Reference ID when digest is absent and suppresses console logging in production", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const error = new Error("PROD_SECRET");
+    error.stack = "Error: PROD_SECRET\n    at internal.ts:99:1";
+
+    const { container } = render(
+      <GlobalError error={error} reset={vi.fn()} />,
+      {
+        container: document.documentElement,
+      },
+    );
+
+    expect(screen.queryByText(/Reference ID:/)).not.toBeInTheDocument();
+    expect(container.textContent).not.toContain("PROD_SECRET");
+    expect(container.textContent).not.toContain("internal.ts");
+    expect(errorSpy).not.toHaveBeenCalled();
   });
 });

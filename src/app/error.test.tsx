@@ -47,4 +47,18 @@ describe("ErrorBoundary", () => {
 
     expect(errorSpy).toHaveBeenCalledWith(error);
   });
+
+  it("omits Reference ID when digest is absent and never leaks error stack", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    const error = new Error("hidden message");
+    error.stack = "Error: hidden message\n    at secretFile.ts:42:7";
+
+    const { container } = render(
+      <ErrorBoundary error={error} reset={vi.fn()} />,
+    );
+
+    expect(screen.queryByText(/Reference ID:/)).not.toBeInTheDocument();
+    expect(container.textContent).not.toContain("hidden message");
+    expect(container.textContent).not.toContain("secretFile.ts");
+  });
 });

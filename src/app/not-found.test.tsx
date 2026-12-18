@@ -12,6 +12,8 @@ describe("NotFound", () => {
     expect(
       screen.getByRole("heading", { name: "Page not found" }),
     ).toBeInTheDocument();
+    expect(screen.getByRole("main")).toBeInTheDocument();
+    expect(screen.getByText("404 Not Found")).toBeInTheDocument();
     expect(
       screen.getByRole("link", { name: "Return to workspace" }),
     ).toHaveAttribute("href", "/");
