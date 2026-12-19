@@ -2,6 +2,25 @@
 
 A high performance, client-first architectural exploration engine that ingests, parses, models, and visualizes complex TypeScript and JavaScript codebases. The system combines in-memory abstract syntax tree (AST) traversal, off-thread hierarchical graph layout, vertical node and path isolation, bidirectional code deep-linking, zero-friction browser-side heuristic Q&A with multi-provider BYOK streaming AI, and local-first persistence.
 
+**Live Demo:** [https://codebase-visualizer-ebrar.vercel.app](https://codebase-visualizer-ebrar.vercel.app)
+
+![Codebase Visualizer walkthrough showing repository selection, interactive architecture map, vertical dependency isolation, Monaco code viewer, and Demo Mode trace assistant](public/demo.gif)
+
+### Monorepo Benchmark Summary
+
+| Repository           | Metric                   |       Baseline (Tarball) |     Tree-First v1 | Tree-First v2 (Current) | Improvement                |
+| :------------------- | :----------------------- | -----------------------: | ----------------: | ----------------------: | :------------------------- |
+| **`vercel/next.js`** | **Total Pipeline**       | `43.78s` _(30s timeout)_ |          `11.19s` |             **`2.43s`** | **`18.0x faster`**         |
+|                      | AST Parsing (`ts-morph`) |     `243 ms` _(shallow)_ |        `5,250 ms` |            **`406 ms`** | **`12.9x faster`** (v1→v2) |
+|                      | Peak RSS / V8 Heap       |        `470 MB / 112 MB` | `703 MB / 434 MB` |   **`472 MB / 163 MB`** | **`-62% Heap`** (v1→v2)    |
+|                      | Graph Edges Extracted    |                    `283` |             `615` |             **`1,410`** | **`5.0x richer graph`**    |
+| **`facebook/react`** | **Total Pipeline**       |                  `9.42s` |           `1.52s` |             **`1.52s`** | **`6.2x faster`**          |
+|                      | AST Parsing (`ts-morph`) |                 `770 ms` |          `342 ms` |            **`296 ms`** | **`2.6x faster`**          |
+|                      | Peak RSS / V8 Heap       |        `423 MB / 193 MB` | `372 MB / 155 MB` |   **`371 MB / 158 MB`** | **`-12% RSS`**             |
+|                      | Graph Edges Extracted    |                    `404` |           `1,101` |             **`1,022`** | **`2.5x richer graph`**    |
+
+_Apple M4, 16 GB RAM, Node.js v26.9.0, unauthenticated GitHub requests, `maxFiles: 200`, `200 KB` source file cap. Full methodology and stage-by-stage profiling: [`docs/reviews/2026-12-08-monorepo-benchmark-comparison.md`](docs/reviews/2026-12-08-monorepo-benchmark-comparison.md)._
+
 ---
 
 ## 1. Architectural Overview
@@ -448,24 +467,11 @@ Open [http://localhost:3000](http://localhost:3000) to access the visualizer.
 
 ---
 
-## 6. Monorepo Benchmarks & Engineering Constraints
+## 6. Benchmark Methodology & Engineering Constraints
 
-### End-to-End Monorepo Benchmarks
+### Why Tree-First v2 Matters
 
-Replacing full-tarball download and decompression with Git Trees discovery (`fetchRepositoryTree`), architecture-first monorepo prioritization (`selectPrioritizedFiles`), pre-download filtering (`MAX_SOURCE_FILE_BYTES = 200 KB` plus `compiled`/`vendor`/`examples`/`fixtures` exclusions), and bounded-concurrency raw fetching (`fetchSelectedFiles`) eliminated the 30-second ingestion timeout on massive monorepos while extracting substantially richer dependency graphs.
-
-| Repository           | Metric                   |       Baseline (Tarball) |     Tree-First v1 | Tree-First v2 (Current) | Improvement                |
-| :------------------- | :----------------------- | -----------------------: | ----------------: | ----------------------: | :------------------------- |
-| **`vercel/next.js`** | **Total Pipeline**       | `43.78s` _(30s timeout)_ |          `11.19s` |             **`2.43s`** | **`18.0x faster`**         |
-|                      | AST Parsing (`ts-morph`) |     `243 ms` _(shallow)_ |        `5,250 ms` |            **`406 ms`** | **`12.9x faster`** (v1→v2) |
-|                      | Peak RSS / V8 Heap       |        `470 MB / 112 MB` | `703 MB / 434 MB` |   **`472 MB / 163 MB`** | **`-62% Heap`** (v1→v2)    |
-|                      | Graph Edges Extracted    |                    `283` |             `615` |             **`1,410`** | **`5.0x richer graph`**    |
-| **`facebook/react`** | **Total Pipeline**       |                  `9.42s` |           `1.52s` |             **`1.52s`** | **`6.2x faster`**          |
-|                      | AST Parsing (`ts-morph`) |                 `770 ms` |          `342 ms` |            **`296 ms`** | **`2.6x faster`**          |
-|                      | Peak RSS / V8 Heap       |        `423 MB / 193 MB` | `372 MB / 155 MB` |   **`371 MB / 158 MB`** | **`-12% RSS`**             |
-|                      | Graph Edges Extracted    |                    `404` |           `1,101` |             **`1,022`** | **`2.5x richer graph`**    |
-
-_Test environment: Apple M4, 16 GB RAM, Node.js v26.9, unauthenticated GitHub requests, `maxFiles: 200`, `200 KB` source file cap. Full stage-by-stage profiling data and methodology are recorded in [`docs/reviews/2026-12-08-monorepo-benchmark-comparison.md`](docs/reviews/2026-12-08-monorepo-benchmark-comparison.md)._
+Replacing full-tarball download and decompression with Git Trees discovery (`fetchRepositoryTree`), architecture-first monorepo prioritization (`selectPrioritizedFiles`), pre-download filtering (`MAX_SOURCE_FILE_BYTES = 200 KB` plus `compiled`/`vendor`/`examples`/`fixtures` exclusions), and bounded-concurrency raw fetching (`fetchSelectedFiles`) eliminated the 30-second ingestion timeout on massive monorepos while extracting substantially richer dependency graphs. See the [Monorepo Benchmark Summary](#monorepo-benchmark-summary) above and the full stage-by-stage profiling data in [`docs/reviews/2026-12-08-monorepo-benchmark-comparison.md`](docs/reviews/2026-12-08-monorepo-benchmark-comparison.md).
 
 ### Current Engineering Constraints
 
